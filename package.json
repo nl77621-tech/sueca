@@ -1,21 +1,23 @@
 {
   "name": "sueca",
-  "version": "1.0.0",
-  "description": "Sueca - Classic Portuguese Card Game",
+  "version": "2.0.0",
+  "description": "Sueca, the Portuguese card game, live between phones",
   "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node --test"
   },
   "dependencies": {
-    "express": "^4.19.2",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0",
-    "ws": "^8.18.0"
+    "qrcode-generator": "^2.0.4",
+    "ws": "^8.23.4"
   },
   "devDependencies": {
-    "@vitejs/plugin-react": "^4.3.1",
-    "vite": "^5.4.0"
+    "@fontsource-variable/hanken-grotesk": "^5.3.1",
+    "@fontsource/bowlby-one": "^5.3.1",
+    "@fontsource/reenie-beanie": "^5.3.1",
+    "playwright-core": "^1.66.1"
   }
 }

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<title>Sueca</title>
+<meta name="description" content="Play Sueca live with friends on iPhone and Android. Four seats, two teams, first to four.">
+<meta property="og:title" content="Sueca: there's a seat for you at the table">
+<meta property="og:description" content="Tap to sit down. Works on iPhone and Android, nothing to install.">
+<meta property="og:image" content="__ORIGIN__/icons/share.png">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#17389A">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Sueca">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/icons/icon-180.png">
+<link rel="preload" href="/fonts/bowlby.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/app.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<div id="defs"></div>
+<main id="home" class="screen"></main>
+<main id="lobby" class="screen" hidden></main>
+<main id="game" class="screen" hidden>
+  <div id="felt"></div>
+  <div id="marks"></div>
+  <div id="cards"></div>
+  <div id="seats"></div>
+  <header id="bar">
+    <button id="slip" class="slip"></button>
+    <button id="call" class="round" data-a="askCall" hidden></button>
+    <div id="trump"></div>
+    <button id="menu" class="round"></button>
+  </header>
+  <div id="dock"><div id="status" aria-live="polite"></div><div id="tools"></div></div>
+  <div id="over" hidden></div>
+</main>
+<canvas id="fx"></canvas>
+<div id="net" hidden></div>
+<dialog id="sheet"></dialog>
+<div id="toast" role="status"></div>
+<div id="safe"></div>
+</body>
+</html>

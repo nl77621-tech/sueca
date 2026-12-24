@@ -1,0 +1,55 @@
+const EN = {
+  lede: 'Four seats, two teams, first to four.', name: 'Your name', newTable: 'Open a table', join: 'Join', code: 'CODE', solo: 'Play against bots', resume: 'Continue your game', rules: 'How to play', settings: 'Settings',
+  invited: "There's a seat for you at table {c}.", sit: 'Sit down', notMine: 'Go to the start instead', needName: 'Add your name first', needCode: 'Codes have 5 letters',
+  pickTile: 'Change your tile',
+  tableCode: 'Table code', share: 'Invite friends', copied: 'Link copied', shareText: 'Come play Sueca. Tap to sit down:',
+  empty: 'Sit here', bot: 'Bot', you: 'You', start: 'Start the game', startBots: 'Start with bots in the empty seats', waitHost: '{n} starts the game', partners: 'Partners sit opposite each other. Tap an empty seat to move.', partnersHost: 'Partners sit opposite each other. Tap a seat to move or swap.',
+  level: 'Bots', easy: 'Easy', normal: 'Good', hard: 'Master', speed: 'Pace', slow: 'Calm', fast: 'Fast',
+  count: 'Show the points', countS: 'Off means you count in your head', renuncia: 'Allow renúncia', renunciaS: 'You can break suit. Get caught and you lose the match', tie: '60–60 tie', tieS: 'What the next hand is worth', tnone: 'Normal', tdouble: 'Double', clock: 'Time per turn', off: 'Off',
+  yes: 'On', leave: 'Leave the table', leaveS: 'A bot takes your seat', leaveQ: 'Leave this table?', stay: 'Keep playing', close: 'Close', done: 'Done',
+  yourTurn: 'Your turn', theirTurn: '{n} is playing', dealing: '{n} deals', dealingYou: 'You deal', takes: '{n} takes it', takesYou: 'You take it', swipe: 'Tap a card to lift it, tap again to play', mustFollow: 'You have to follow {s}', notTurn: 'Wait for your turn',
+  points: 'Us {a}, them {b}', tricks: 'Tricks: us {a}, them {b}', trump: 'Trump', trumpIs: 'Trump is {s}', double: 'Counts double',
+  spades: 'spades', hearts: 'hearts', diamonds: 'diamonds', clubs: 'clubs',
+  us: 'Nós', them: 'Eles', wonHand: 'We won the hand', lostHand: 'They won the hand', dbl: 'Over 90 points', dblL: 'They passed 90', bandeira: 'Bandeira!', bandeiraL: 'They got a bandeira', tied: 'Sixty all', tieT: 'Nobody scores.', tieD: 'Nobody scores. The next hand counts double.',
+  worth1: 'Worth 1 game.', worthN: 'Worth {n} games.', matchW: 'We won the match!', matchL: 'They won the match', matches: 'Matches: us {a}, them {b}.', nextHand: 'Next hand', nextMatch: 'New match', waitingFor: 'Waiting for {n}',
+  renW: 'Caught!', renL: 'Renúncia', renHit: '{a} caught {b} breaking suit: {c} was played with {s} still in hand. That costs the match.', renMiss: '{a} called renúncia, but nobody broke suit. That costs the match.', callQ: 'Call renúncia?', callS: 'If an opponent broke suit this hand, you win the match. If not, you lose it.', call: 'Call it',
+  say: 'Say something', mic: 'Microphone', cam: 'Camera', hint: 'Hint', last: 'Last trick', noLast: 'No trick has been played yet', lastBy: '{n} took {p} points', noMedia: 'Allow the microphone or camera in your browser settings, then try again',
+  sound: 'Sound and vibration', lang: 'Language', letters: 'Card letters', oneTap: 'Play with one tap', oneTapS: 'Off means tap twice, or flick the card up', install: 'Add to your home screen', installIOS: 'In Safari, tap Share, then Add to Home Screen. It opens full screen like an app.', installAnd: 'In Chrome, open the menu, then tap Add to Home screen.', installBtn: 'Install Sueca',
+  reconnect: 'Connection lost. Getting you back to the table…', notfound: 'No table with that code. Check the letters with your friend.', full: 'That table is full.', busy: 'Too many tables are open. Try again in a minute.', elsewhere: 'You opened this table on another screen.', back: 'is back', gone: 'lost connection. A bot steps in if they stay away.', joined: 'sat down',
+  stats: 'You have won {w} of {p} matches.', statsB: 'You have won {w} of {p} matches, with {b} bandeiras.', review: 'Look at the score sheet', sheet: 'Score sheet', sheetS: 'Our games go on top, theirs below. Four games win a match.',
+  r1h: 'The goal', r1: 'You and the player opposite are partners. Win tricks that hold points. There are 120 in the deck, so 61 wins the hand.',
+  r2h: 'Card order and points', r2: 'The 7 is the second strongest card. After these come 6, 5, 4, 3, 2, worth nothing.',
+  r3h: 'Playing', r3: 'Play goes to the right. The player on the dealer’s right leads. You must follow suit if you can. If you can’t, play anything, and a trump beats every other suit. Whoever wins the trick leads the next.',
+  r4h: 'Scoring', r4: '61 to 90 points is 1 game. 91 to 119 is 2. All 120 is a bandeira, worth 4. The first team to 4 games wins the match.',
+  r5h: 'Renúncia', r5: 'If the table allows it, the game won’t stop you from breaking suit. An opponent who notices can call it and take the match. A wrong call gives the match away.',
+};
+const PT = {
+  lede: 'Quatro lugares, duas equipas, ganha quem chegar a quatro.', name: 'O teu nome', newTable: 'Abrir mesa', join: 'Entrar', code: 'CÓDIGO', solo: 'Jogar contra bots', resume: 'Continuar o jogo', rules: 'Como se joga', settings: 'Definições',
+  invited: 'Há um lugar para ti na mesa {c}.', sit: 'Sentar', notMine: 'Ir antes para o início', needName: 'Escreve primeiro o teu nome', needCode: 'O código tem 5 letras', pickTile: 'Mudar o azulejo',
+  tableCode: 'Código da mesa', share: 'Convidar amigos', copied: 'Ligação copiada', shareText: 'Anda jogar à Sueca. Toca para te sentares:',
+  empty: 'Sentar aqui', bot: 'Bot', you: 'Tu', start: 'Começar o jogo', startBots: 'Começar com bots nos lugares vazios', waitHost: '{n} começa o jogo', partners: 'Os parceiros ficam frente a frente. Toca num lugar vazio para mudar.', partnersHost: 'Os parceiros ficam frente a frente. Toca num lugar para mudar ou trocar.',
+  level: 'Bots', easy: 'Fácil', normal: 'Bom', hard: 'Mestre', speed: 'Ritmo', slow: 'Calmo', fast: 'Rápido',
+  count: 'Mostrar os pontos', countS: 'Desligado, contas de cabeça', renuncia: 'Permitir renúncia', renunciaS: 'Podes não assistir. Se te apanham, perdes a partida', tie: 'Empate 60–60', tieS: 'Quanto vale o jogo seguinte', tnone: 'Normal', tdouble: 'Dobro', clock: 'Tempo por jogada', off: 'Sem',
+  yes: 'Sim', leave: 'Sair da mesa', leaveS: 'Um bot fica no teu lugar', leaveQ: 'Sair desta mesa?', stay: 'Continuar a jogar', close: 'Fechar', done: 'Feito',
+  yourTurn: 'É a tua vez', theirTurn: 'Joga {n}', dealing: '{n} dá as cartas', dealingYou: 'Dás tu as cartas', takes: '{n} faz a vaza', takesYou: 'A vaza é tua', swipe: 'Toca na carta para a levantar, toca outra vez para jogar', mustFollow: 'Tens de assistir a {s}', notTurn: 'Espera pela tua vez',
+  points: 'Nós {a}, eles {b}', tricks: 'Vazas: nós {a}, eles {b}', trump: 'Trunfo', trumpIs: 'O trunfo é {s}', double: 'Vale a dobrar',
+  spades: 'espadas', hearts: 'copas', diamonds: 'ouros', clubs: 'paus',
+  us: 'Nós', them: 'Eles', wonHand: 'Ganhámos o jogo', lostHand: 'Ganharam eles', dbl: 'Mais de 90 pontos', dblL: 'Eles passaram os 90', bandeira: 'Bandeira!', bandeiraL: 'Levámos bandeira', tied: 'Sessenta a sessenta', tieT: 'Ninguém marca.', tieD: 'Ninguém marca. O próximo jogo vale a dobrar.',
+  worth1: 'Vale 1 jogo.', worthN: 'Vale {n} jogos.', matchW: 'Ganhámos a partida!', matchL: 'Eles ganharam a partida', matches: 'Partidas: nós {a}, eles {b}.', nextHand: 'Próximo jogo', nextMatch: 'Nova partida', waitingFor: 'À espera de {n}',
+  renW: 'Apanhado!', renL: 'Renúncia', renHit: '{a} apanhou {b} a renunciar: jogou {c} e ainda tinha {s}. Custa a partida.', renMiss: '{a} acusou renúncia, mas ninguém renunciou. Custa a partida.', callQ: 'Acusar renúncia?', callS: 'Se um adversário renunciou neste jogo, ganhas a partida. Se não, perdes.', call: 'Acusar',
+  say: 'Dizer qualquer coisa', mic: 'Microfone', cam: 'Câmara', hint: 'Dica', last: 'Última vaza', noLast: 'Ainda não houve nenhuma vaza', lastBy: '{n} fez {p} pontos', noMedia: 'Autoriza o microfone ou a câmara nas definições do navegador e tenta outra vez',
+  sound: 'Som e vibração', lang: 'Língua', letters: 'Letras das cartas', oneTap: 'Jogar com um toque', oneTapS: 'Desligado, toca duas vezes ou atira a carta para cima', install: 'Pôr no ecrã principal', installIOS: 'No Safari, toca em Partilhar e depois em Adicionar ao ecrã principal. Abre em ecrã inteiro, como uma app.', installAnd: 'No Chrome, abre o menu e toca em Adicionar ao ecrã principal.', installBtn: 'Instalar a Sueca',
+  reconnect: 'Ligação perdida. A voltar à mesa…', notfound: 'Não há mesa com esse código. Confirma as letras com o teu amigo.', full: 'Essa mesa está cheia.', busy: 'Há demasiadas mesas abertas. Tenta daqui a um minuto.', elsewhere: 'Abriste esta mesa noutro ecrã.', back: 'voltou', gone: 'perdeu a ligação. Entra um bot se demorar.', joined: 'sentou-se',
+  stats: 'Ganhaste {w} de {p} partidas.', statsB: 'Ganhaste {w} de {p} partidas, com {b} bandeiras.', review: 'Ver a folha de pontos', sheet: 'Folha de pontos', sheetS: 'Os nossos jogos em cima, os deles em baixo. Quatro jogos ganham a partida.',
+  r1h: 'O objetivo', r1: 'Tu e o jogador à tua frente são parceiros. Ganhem vazas com pontos. O baralho tem 120, por isso 61 ganham o jogo.',
+  r2h: 'Ordem e valor das cartas', r2: 'O 7 (a manilha) é a segunda carta mais forte. Depois destas vêm 6, 5, 4, 3 e 2, que não valem nada.',
+  r3h: 'Jogar', r3: 'Joga-se para a direita. Sai o jogador à direita de quem deu. És obrigado a assistir ao naipe. Se não tiveres, joga o que quiseres, e o trunfo ganha aos outros naipes. Quem faz a vaza sai na seguinte.',
+  r4h: 'Pontuação', r4: 'De 61 a 90 pontos vale 1 jogo. De 91 a 119 vale 2. Os 120 são bandeira e valem 4. A primeira equipa a chegar a 4 jogos ganha a partida.',
+  r5h: 'Renúncia', r5: 'Se a mesa permitir, o jogo não te impede de renunciar. Um adversário que repare pode acusar e ficar com a partida. Uma acusação errada entrega-a.',
+};
+export const SAY = [['Boa!', 'Nice!'], ['Eh pá!', 'Oh man!'], ['Anda lá…', 'Come on…'], ['Que sorte!', 'So lucky!'], ['Ó parceiro…', 'Oh, partner…'], ['Já foste!', "You're done!"], ['Calma…', 'Easy now…'], ['Parabéns!', 'Congrats!'], ['Bandeira!', 'All 120!'], ['Tás a dormir?', 'You asleep?'], ['👏', ''], ['😂', '']];
+let cur = 'en';
+export const setLang = l => { cur = l; document.documentElement.lang = l === 'pt' ? 'pt-PT' : 'en'; };
+export const lang = () => cur;
+export const t = (k, v = {}) => ((cur === 'pt' ? PT : EN)[k] ?? k).replace(/\{(\w+)\}/g, (_, x) => v[x] ?? '');
+export const missing = () => [Object.keys(EN).filter(k => !(k in PT)), Object.keys(PT).filter(k => !(k in EN))];

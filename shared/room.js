@@ -1,0 +1,253 @@
+// One table. Runs on the server for online games and inside the phone for solo games.
+import { deal, legal, suitOf, ptsOf, teamOf, next, winnerIndex, gamesFor, botPick } from './engine.js';
+
+export const BOT_NAMES = ['Zé', 'Dona Fátima', 'Sr. Américo', 'Tia Lurdes', 'Quim', 'Graça', 'Toino', 'Avó Rosa'];
+export const PHRASES = 12;
+export const DEFAULT_OPTS = { level: 'normal', count: true, renuncia: false, tie: 'none', clock: 60, speed: 'normal' };
+const ALLOWED = {
+  level: ['easy', 'normal', 'hard'], count: [true, false], renuncia: [true, false],
+  tie: ['none', 'double'], clock: [0, 30, 60], speed: ['normal', 'fast'],
+};
+const GRACE = 20000;
+const cleanName = n => String(n ?? '').replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069<>]/g, '').trim().slice(0, 14);
+const cleanAv = a => Number.isInteger(a) && a >= 0 && a < 8 ? a : 0;
+
+export class Room {
+  constructor({ code, send, onChange, timeScale = 1 }) {
+    this.code = code; this.send = send || (() => {}); this.onChange = onChange || (() => {});
+    this.k = timeScale; this.timer = null; this.cid = 0;
+    this.s = {
+      phase: 'lobby', host: -1, opts: { ...DEFAULT_OPTS },
+      seats: [null, null, null, null], tally: [], dealer: -1, handNo: 0, mult: 1, touched: Date.now(),
+    };
+  }
+
+  /* ---- people ---- */
+  isLive(i) { const p = this.s.seats[i]; return !!(p && !p.bot && p.on); }
+  anyLive() { return [0, 1, 2, 3].some(i => this.isLive(i)); }
+
+  join({ name, av, token }) {
+    const s = this.s;
+    let i = s.seats.findIndex(p => p && !p.bot && p.token === token);
+    if (i < 0) {
+      if (s.phase === 'lobby') i = [0, 2, 1, 3].find(k => !s.seats[k]) ?? -1; // the second to arrive sits opposite: partners
+      if (i < 0) i = s.seats.findIndex(p => p && p.bot);
+      if (i < 0) i = s.seats.findIndex(p => p && !p.bot && !p.on && Date.now() - p.left > 120000);
+      if (i < 0) return -1;
+      s.seats[i] = { name: this.unique(cleanName(name) || 'Jogador', i), av: cleanAv(av), token, bot: false };
+    }
+    const p = s.seats[i];
+    p.on = true; p.left = 0; p.cid = ++this.cid; p.mic = false; p.cam = false;
+    if (s.host < 0 || !this.isLive(s.host)) s.host = i;
+    this.update();
+    return i;
+  }
+  unique(name, me) {
+    const taken = n => this.s.seats.some((p, i) => p && i !== me && p.name === n);
+    let n = name, k = 2; while (taken(n)) n = `${name.slice(0, 11)} ${k++}`;
+    return n;
+  }
+  drop(i, gone = false) {
+    const s = this.s, p = s.seats[i];
+    if (!p || p.bot) return;
+    p.on = false; p.left = Date.now(); p.mic = p.cam = false;
+    if (gone) s.seats[i] = s.phase === 'lobby' ? null : this.bot(i);
+    if (s.host === i) { const h = [0, 1, 2, 3].find(k => this.isLive(k)); if (h !== undefined) s.host = h; }
+    this.update();
+  }
+  bot(i) {
+    const used = this.s.seats.map(p => p && p.name);
+    const free = BOT_NAMES.filter(n => !used.includes(n));
+    const name = free[(Math.random() * free.length) | 0];
+    return { name, av: BOT_NAMES.indexOf(name) % 8, bot: true, on: true, token: null, cid: 0 };
+  }
+
+  /* ---- messages from a player ---- */
+  handle(i, m) {
+    const s = this.s, me = s.seats[i];
+    if (!me || !m || typeof m !== 'object') return;
+    s.touched = Date.now();
+    const host = i === s.host;
+    switch (m.t) {
+      case 'sit': { // move to another seat, swapping with whoever is there
+        const j = m.seat;
+        if (s.phase !== 'lobby' || ![0, 1, 2, 3].includes(j) || j === i) return;
+        if (s.seats[j] && !host) return;
+        this.onSwap?.(i, j);
+        [s.seats[i], s.seats[j]] = [s.seats[j], s.seats[i]];
+        if (s.host === i) s.host = j; else if (s.host === j) s.host = i;
+        return this.update();
+      }
+      case 'opts':
+        if (!host || s.phase !== 'lobby' || !m.opts) return;
+        for (const k in ALLOWED) if (k in m.opts && ALLOWED[k].includes(m.opts[k])) s.opts[k] = m.opts[k];
+        return this.update();
+      case 'start':
+        if (!host || s.phase !== 'lobby') return;
+        for (let k = 0; k < 4; k++) if (!s.seats[k]) s.seats[k] = this.bot(k);
+        s.dealer = (Math.random() * 4) | 0;
+        s.tally = [{ marks: [], pts: [0, 0], won: -1 }];
+        return this.newHand();
+      case 'play': return this.play(i, m.c);
+      case 'renuncia': return this.accuse(i);
+      case 'ready':
+        if (s.phase !== 'handEnd') return;
+        me.ready = true;
+        if ([0, 1, 2, 3].every(k => !this.isLive(k) || s.seats[k].ready)) return this.newHand();
+        return this.update();
+      case 'say':
+        if (!Number.isInteger(m.p) || m.p < 0 || m.p >= PHRASES) return;
+        if (Date.now() - (me.said || 0) < 1200) return;
+        me.said = Date.now();
+        for (let k = 0; k < 4; k++) if (this.isLive(k)) this.send(k, { t: 'say', seat: i, p: m.p });
+        return;
+      case 'av': me.mic = !!m.mic; me.cam = !!m.cam; return this.update();
+      case 'rtc':
+        if ([0, 1, 2, 3].includes(m.to) && m.to !== i && this.isLive(m.to)) this.send(m.to, { t: 'rtc', from: i, cid: me.cid, d: m.d });
+        return;
+      case 'hint':
+        if (!this.solo || s.phase !== 'play' || s.turn !== i) return;
+        return this.send(i, { t: 'hint', c: botPick(this.view(i), 'hard') });
+    }
+  }
+
+  /* ---- the game ---- */
+  newHand() {
+    const s = this.s;
+    if (s.handNo) s.dealer = next(s.dealer);
+    if (s.tally.at(-1).won >= 0) s.tally.push({ marks: [], pts: [0, 0], won: -1 });
+    if (s.tally.length > 40) s.tally.shift();
+    const d = deal(s.dealer);
+    Object.assign(s, d, {
+      phase: 'deal', handNo: s.handNo + 1, turn: next(s.dealer), leader: next(s.dealer),
+      trick: [], last: null, trickNo: 0, pts: [0, 0], took: [0, 0], played: [], result: null,
+      voids: [0, 1, 2, 3].map(() => [false, false, false, false]),
+      revokes: [], proven: [],
+    });
+    s.seats.forEach(p => { if (p) p.ready = false; });
+    this.update();
+  }
+
+  play(i, c, auto = false) {
+    const s = this.s;
+    if (s.phase !== 'play' || s.turn !== i || !Number.isInteger(c)) return;
+    const h = s.hands[i], led = s.trick.length ? suitOf(s.trick[0]) : -1;
+    if (!h.includes(c)) return;
+    const follows = led < 0 || suitOf(c) === led || !h.some(x => suitOf(x) === led);
+    if (!follows && (!s.opts.renuncia || auto)) return;
+    if (!follows) s.revokes.push({ seat: i, trick: s.trickNo, c, suit: led });
+    // Playing a suit you earlier failed to follow proves a renúncia to the whole table.
+    if (s.voids[i][suitOf(c)] && !s.proven.includes(i)) s.proven.push(i);
+    if (led >= 0 && suitOf(c) !== led) s.voids[i][led] = true;
+    h.splice(h.indexOf(c), 1);
+    s.trick.push(c); s.played.push(c);
+    s.touched = Date.now();
+    if (s.trick.length < 4) s.turn = next(i);
+    else {
+      const w = (s.leader + winnerIndex(s.trick, s.trump)) & 3;
+      const p = s.trick.reduce((a, x) => a + ptsOf(x), 0);
+      s.pts[teamOf(w)] += p; s.took[teamOf(w)]++;
+      s.last = { cards: s.trick.slice(), leader: s.leader, winner: w, pts: p };
+      s.phase = 'trick'; s.turn = -1;
+    }
+    this.update();
+  }
+
+  clearTrick() {
+    const s = this.s, w = s.last.winner;
+    s.trick = []; s.trickNo++;
+    if (s.trickNo === 10) {
+      const win = s.pts[0] === s.pts[1] ? -1 : s.pts[0] > s.pts[1] ? 0 : 1;
+      const base = win < 0 ? 0 : gamesFor(s.pts[win]);
+      return this.finish({ win, base, kind: win < 0 ? 'tie' : base === 4 ? 'bandeira' : base === 2 ? 'double' : 'single' });
+    }
+    s.phase = 'play'; s.leader = s.turn = w;
+    this.update();
+  }
+
+  accuse(i) {
+    const s = this.s;
+    if (!s.opts.renuncia || (s.phase !== 'play' && s.phase !== 'trick')) return;
+    const hit = s.revokes.find(r => teamOf(r.seat) !== teamOf(i));
+    const win = hit ? teamOf(i) : 1 - teamOf(i);
+    this.finish({ win, base: 4, kind: 'renuncia', caller: i, hit: hit || null });
+  }
+
+  finish(r) {
+    const s = this.s, t = s.tally.at(-1);
+    const gain = r.kind === 'renuncia' ? 4 : r.base * s.mult;
+    r.from = t.pts.slice(); r.mult = r.kind === 'renuncia' ? 1 : s.mult; r.gain = Math.min(gain, r.win < 0 ? 0 : 4 - t.pts[r.win]);
+    r.worth = gain; r.pts = s.pts.slice();
+    if (r.win >= 0) {
+      t.pts[r.win] = Math.min(4, t.pts[r.win] + gain);
+      if (t.pts[r.win] >= 4) t.won = r.win;
+      s.mult = 1;
+    } else if (s.opts.tie === 'double') s.mult = Math.min(4, s.mult * 2);
+    r.match = t.won;
+    s.result = r; s.phase = 'handEnd'; s.turn = -1; s.trick = [];
+    s.seats.forEach(p => { p.ready = false; });
+    this.update();
+  }
+
+  view(i) {
+    const s = this.s;
+    return {
+      seat: i, hand: s.hands[i], trick: s.trick, trump: s.trump, dealer: s.dealer,
+      trumpCard: s.trumpCard, counts: s.hands.map(h => h.length), voids: s.voids, played: s.played, pts: s.pts,
+    };
+  }
+
+  /* ---- clockwork: one timer decides what happens next ---- */
+  update() { this.arm(); this.broadcast(); this.onChange(this); }
+
+  arm() {
+    clearTimeout(this.timer); this.timer = null;
+    const s = this.s; s.deadline = 0;
+    if (s.phase === 'lobby' || !this.anyLive()) return;
+    const go = (ms, f) => { this.timer = setTimeout(f, ms * this.k); this.timer.unref?.(); };
+    const quick = s.opts.speed === 'fast' ? 0.55 : 1;
+    if (s.phase === 'deal') return go(2700, () => { s.phase = 'play'; this.update(); });
+    if (s.phase === 'handEnd') return go(s.result.match >= 0 ? 60000 : 30000, () => this.newHand());
+    // Bots spot a renúncia only when it has been proven in the open.
+    if (s.opts.renuncia) {
+      const by = [0, 1, 2, 3].find(k => s.seats[k].bot && s.proven.some(q => teamOf(q) !== teamOf(k)));
+      if (by !== undefined) return go(1300, () => this.accuse(by));
+    }
+    if (s.phase === 'trick') return go((s.trickNo === 9 ? 2100 : 1700) * quick, () => this.clearTrick());
+    const p = s.seats[s.turn], seat = s.turn;
+    const auto = () => { if (s.phase === 'play' && s.turn === seat) this.play(seat, botPick(this.view(seat), s.opts.level), true); };
+    if (p.bot) return go((750 + Math.random() * 650) * quick, auto);
+    if (!p.on) return go(Math.max(900, GRACE - (Date.now() - p.left)), auto);
+    if (s.opts.clock && !this.solo) {
+      s.turnKey === `${s.handNo}:${s.played.length}` || (s.turnKey = `${s.handNo}:${s.played.length}`, s.turnAt = Date.now());
+      const left = Math.max(1500, s.opts.clock * 1000 - (Date.now() - s.turnAt));
+      s.deadline = left; go(left, auto);
+    }
+  }
+
+  // Each phone is only ever told its own cards.
+  snapshot(i) {
+    const s = this.s, live = s.phase !== 'lobby';
+    const o = {
+      t: 'state', code: this.code, you: i, host: s.host, phase: s.phase, opts: s.opts, solo: !!this.solo,
+      seats: s.seats.map((p, k) => p && ({ name: p.name, av: p.av, bot: p.bot, on: p.on, cid: p.cid, mic: !!p.mic, cam: !!p.cam, ready: !!p.ready, n: live ? s.hands[k].length : 0 })),
+    };
+    if (!live) return o;
+    const mine = s.hands[i], led = s.trick.length ? suitOf(s.trick[0]) : -1;
+    const upTrump = s.trickNo === 0 && s.phase !== 'handEnd' && !s.played.includes(s.trumpCard);
+    return Object.assign(o, {
+      hand: mine, legal: s.phase === 'play' && s.turn === i ? (s.opts.renuncia ? mine : legal(mine, led)) : [],
+      trick: s.trick, leader: s.leader, turn: s.turn, trump: s.trump, trumpCard: s.trumpCard, trumpUp: upTrump,
+      dealer: s.dealer, handNo: s.handNo, trickNo: s.trickNo, last: s.last,
+      pts: s.opts.count || s.phase === 'handEnd' ? s.pts : null, took: s.took, mult: s.mult, tally: s.tally, result: s.result, left: s.deadline,
+    });
+  }
+  broadcast() { for (let i = 0; i < 4; i++) if (this.isLive(i)) this.send(i, this.snapshot(i)); }
+
+  toJSON() { return { code: this.code, s: this.s, cid: this.cid }; }
+  static restore(d, o) {
+    const r = new Room({ code: d.code, ...o }); r.s = d.s; r.cid = d.cid;
+    r.s.seats.forEach(p => { if (p && !p.bot) { p.on = false; p.left = Date.now(); } });
+    return r;
+  }
+}
