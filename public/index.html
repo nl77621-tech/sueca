@@ -10,7 +10,7 @@
 <meta property="og:image" content="__ORIGIN__/icons/share.png">
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="theme-color" content="#17389A">
+<meta name="theme-color" content="#0B0D11">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -19,15 +19,17 @@
 <link rel="icon" href="/icons/icon-192.png">
 <link rel="apple-touch-icon" href="/icons/icon-180.png">
 <link rel="preload" href="/fonts/bowlby.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/sora.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/night.css">
 <script type="module" src="/app.js"></script>
 </head>
-<body>
+<body data-look="night">
 <div id="defs"></div>
 <main id="home" class="screen"></main>
 <main id="lobby" class="screen" hidden></main>
 <main id="game" class="screen" hidden>
-  <div id="felt"></div>
+  <div id="felt"><div id="beam"></div><div id="tablewrap"><div id="table"><div id="inlay"></div></div></div></div>
   <div id="marks"></div>
   <div id="cards"></div>
   <div id="seats"></div>

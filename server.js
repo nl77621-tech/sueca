@@ -78,11 +78,7 @@ const server = http.createServer((req, res) => {
   const out = (code, type, body, h = {}) => { res.writeHead(code, { ...SEC, 'Content-Type': type, ...h }); res.end(req.method === 'HEAD' ? undefined : body); };
   if (req.method !== 'GET' && req.method !== 'HEAD') return out(405, 'text/plain', 'Method not allowed');
   if (p === '/health') return out(200, 'application/json', JSON.stringify({ ok: true, tables: rooms.size, players: conns.size }));
-  if (p === '/ice') {
-    const ice = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
-    if (process.env.TURN_URL) ice.push({ urls: process.env.TURN_URL.split(','), username: process.env.TURN_USER, credential: process.env.TURN_PASS });
-    return out(200, 'application/json', JSON.stringify(ice), { 'Cache-Control': 'no-store' });
-  }
+  if (p === '/check') p = '/check.html';
   const origin = `${/^(localhost|127\.)/.test(req.headers.host || '') ? 'http' : 'https'}://${String(req.headers.host || '').replace(/[^\w.:-]/g, '')}`;
   const qr = p.match(/^\/qr\/([A-Z]{5})\.svg$/);
   if (qr) {
@@ -103,6 +99,17 @@ const server = http.createServer((req, res) => {
   if (f.zip && /gzip/.test(req.headers['accept-encoding'] || '')) return out(200, f.type, f.zip, { ...h, 'Content-Encoding': 'gzip' });
   out(200, f.type, f.body, h);
 });
+
+// Relay passes are short-lived and only handed to people sitting at a table.
+function iceFor(token) {
+  const ice = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
+  const { TURN_URL, TURN_SECRET } = process.env;
+  if (TURN_URL && TURN_SECRET) {
+    const username = `${Math.floor(Date.now() / 1000) + 12 * 3600}:${crypto.createHash('sha256').update(token).digest('hex').slice(0, 12)}`;
+    ice.push({ urls: TURN_URL.split(','), username, credential: crypto.createHmac('sha1', TURN_SECRET).update(username).digest('base64') });
+  }
+  return ice;
+}
 
 /* ---------- live play ---------- */
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 64 * 1024 });
@@ -146,6 +153,7 @@ wss.on('connection', (ws, req) => {
     if (!room) return;
     if (m.t === 'leave') { leave(true); return say({ t: 'left' }); }
     const i = seat();
+    if (i >= 0 && m.t === 'ice') return say({ t: 'ice', ice: iceFor(token) });
     if (i >= 0) room.handle(i, m);
   });
   ws.on('close', () => { clearInterval(refill); leave(false); });

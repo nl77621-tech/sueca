@@ -181,3 +181,20 @@ dialog::backdrop{background:#061443a8}
   .sheetpaper .bigtally{grid-column:2;grid-row:1/4;align-self:center}
 }
 @media(prefers-reduced-motion:reduce){*,::before,::after{animation-duration:.01s!important;animation-delay:0s!important;transition-duration:.08s!important}}
+
+/* live voice and video */
+.talk{display:grid;grid-template-columns:1fr 1fr;gap:12px;background:#0E2468;border-radius:14px;padding:16px;margin-bottom:22px}
+.talk>div{grid-column:1/3}.talk small{display:block;font-size:14px;line-height:1.35;color:#C3CFF3}
+.tb{min-height:52px;border-radius:12px;background:#ffffff1f;font-weight:700;display:flex;align-items:center;justify-content:center;gap:9px}.tb svg{width:22px;height:22px}
+.tb.on{background:var(--ochre);color:var(--ink)}
+.chair .face{position:relative}.chair .face>video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.seat .mute.no{background:#39465C;color:#fff}
+.seat.cam{pointer-events:auto;cursor:pointer}
+.seat.big{z-index:40}.seat.big .face>video{transition:transform .25s;transform:scale(2.5)}
+.seat.big.r1 .face>video{transform-origin:100% 50%}.seat.big.r3 .face>video{transform-origin:0 50%}.seat.big.r2 .face>video{transform-origin:50% 0}.seat.big.r0 .face>video{transform-origin:0 100%}
+.face.talks{box-shadow:0 0 0 4px #35D98B,0 0 18px 6px #35D98B99!important}
+#table,#beam{display:none}
+
+#status .ln{display:flex;gap:8px}#status .ln span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#clk{font-style:normal;color:var(--ochre)}
+#status small{white-space:nowrap}
+body:not([data-at=game]) #toast{bottom:auto;top:calc(14px + env(safe-area-inset-top))}

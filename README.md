@@ -14,4 +14,7 @@ npm test
 - `public/`: the game. Card art is drawn in `cards.js`, the score sheet in `tally.js`
 - `tools/icons.mjs`: redraws the app icons and link picture
 
-Optional variables for voice and video on strict mobile networks: `TURN_URL`, `TURN_USER`, `TURN_PASS`.
+- `public/night.css`: the dark 3D look. `app.css` alone is the Portuguese tile look
+- `relay/`: voice and video relay (coturn), a second Railway service reached over a TCP proxy
+
+Voice and video go straight between phones when they can, and through the relay when they can't. The game needs `TURN_URL` (such as `turn:host:port?transport=tcp`) and the same `TURN_SECRET` as the relay. Open `/check` on any phone to test both routes.

@@ -1,8 +1,8 @@
 import { Room } from '/shared/room.js';
 import { suitOf, rankOf, teamOf, SUITS, ptsOf } from '/shared/engine.js';
-import { cardSVG, backSVG, suitSVG, avatarSVG, tileURL, DEFS, setLetters, cardName } from './cards.js';
+import { cardSVG, backSVG, suitSVG, avatarSVG, tileURL, defs, setLetters, setDeck, cardName } from './cards.js';
 import { tallySVG } from './tally.js';
-import { play as snd, buzz, unlock, setSound } from './sound.js';
+import { play as snd, buzz, unlock, setSound, audio } from './sound.js';
 import { t, SAY, setLang, lang } from './i18n.js';
 import * as rtc from './rtc.js';
 
@@ -13,9 +13,10 @@ const store = {
   set(k, v) { try { v === null ? localStorage.removeItem('sueca.' + k) : localStorage.setItem('sueca.' + k, JSON.stringify(v)); } catch { /* private mode */ } },
 };
 const uid = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
-const me = Object.assign({ name: '', av: Math.floor(Math.random() * 8), token: uid(), lang: /^pt/i.test(navigator.language) ? 'pt' : 'en', sound: true, letters: 'KQJ', oneTap: false }, store.get('me', {}));
+const me = Object.assign({ name: '', av: Math.floor(Math.random() * 8), token: uid(), lang: /^pt/i.test(navigator.language) ? 'pt' : 'en', sound: true, letters: 'KQJ', oneTap: false, look: 'night' }, store.get('me', {}));
 const saveMe = () => store.set('me', me);
 saveMe(); setLang(me.lang); setSound(me.sound); setLetters(me.letters);
+function applyLook() { document.body.dataset.look = me.look; setDeck(me.look); $('#defs').innerHTML = defs(); }
 const stats = Object.assign({ p: 0, w: 0, b: 0 }, store.get('stats', {}));
 
 const ICON = {
@@ -24,7 +25,7 @@ const ICON = {
   share: '<path d="M12 15V4M8 7.5 12 3.5l4 4M6 11H5v9h14v-9h-1"/>',
   chat: '<path d="M4 5h16v11h-9l-5 4v-4H4z"/>', mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/>',
   cam: '<rect x="3" y="6" width="12" height="12" rx="2"/><path d="m15 11 6-3.5v9L15 13"/>',
-  bulb: '<path d="M9 17h6M10 20.5h4M8.5 14.5A6 6 0 1 1 15.500 14.500L15 17H9z"/>', flag: '<path d="M6 21V4h12l-3 4 3 4H6"/>',
+  micoff: '<path d="M9 9v2a3 3 0 0 0 4.5 2.6M15 10V6a3 3 0 0 0-5.7-1.3M5.5 11.5a6.5 6.5 0 0 0 10 5.5M18.5 11.5c0 1-.2 2-.6 2.800M12 18v3M4 3l16 18"/>', camoff: '<path d="M7 6h6a2 2 0 0 1 2 2v3l6-3.5v9l-4-2.300M15 15v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8c0-.8.4-1.4 1-1.7M3 3l18 18"/>', bulb: '<path d="M9 17h6M10 20.5h4M8.5 14.5A6 6 0 1 1 15.5 14.5L15 17H9z"/>', flag: '<path d="M6 21V4h12l-3 4 3 4H6"/>',
 };
 const icon = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[k]}</svg>`;
 
@@ -35,7 +36,7 @@ const lostPointer = matchMedia('(prefers-reduced-motion:reduce)');
 
 /* ---------- small UI helpers ---------- */
 let toastT; function toast(m) { const e = $('#toast'); e.textContent = m; e.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => e.classList.remove('show'), 3200); }
-function show(id) { for (const s of ['home', 'lobby', 'game']) $('#' + s).hidden = s !== id; document.body.dataset.at = id; document.querySelector('meta[name=theme-color]').content = id === 'game' ? '#0A4634' : '#17389A'; }
+function show(id) { for (const s of ['home', 'lobby', 'game']) $('#' + s).hidden = s !== id; document.body.dataset.at = id; document.querySelector('meta[name=theme-color]').content = me.look === 'night' ? '#0B0D11' : id === 'game' ? '#0A4634' : '#17389A'; }
 const sheet = $('#sheet');
 function openSheet(html) { sheet.innerHTML = `<div class="sh">${html}</div>`; if (!sheet.open) sheet.showModal(); sheet.scrollTop = 0; }
 function closeSheet() { if (sheet.open) sheet.close(); }
@@ -75,7 +76,7 @@ function send(m) {
   if (solo) { solo.handle(solo.s.host, m); return; }
   if (ws?.readyState === 1) ws.send(JSON.stringify(m));
 }
-rtc.init(send); rtc.media.onchange = () => S && S.phase !== 'lobby' && drawSeats();
+rtc.init(send); rtc.media.onchange = () => S && (S.phase === 'lobby' ? lobby() : (drawSeats(), drawDock()));
 
 let lock; async function wake() { try { if (S && !document.hidden) lock = await navigator.wakeLock?.request('screen'); } catch { /* not supported */ } }
 
@@ -83,6 +84,7 @@ function onMsg(m) {
   if (m.t === 'state') return onState(m);
   if (m.t === 'say') return bubble(m.seat, SAY[m.p][0]);
   if (m.t === 'rtc') return rtc.signal(m.from, m.cid, m.d);
+  if (m.t === 'ice') return rtc.gotIce(m.ice);
   if (m.t === 'hint') { const c = els.get(m.c); if (c) { c.el.classList.add('hint'); setTimeout(() => c.el.classList.remove('hint'), 2600); } return; }
   if (m.t === 'err') { endSession(); home(); toast(t(m.e)); }
 }
@@ -109,7 +111,7 @@ function home() {
     <div class="top"><button class="link" data-a="lang">${lang() === 'pt' ? 'English' : 'Português'}</button><button class="round" data-a="settings" aria-label="${t('settings')}">${icon('gear')}</button></div>
     <div class="hero"><div class="fan">${[9, 8, 7, 6, 5].map((r, i) => `<div class="card" style="--i:${i - 2};animation-delay:${i * .05}s">${cardSVG([1, 0, 2, 3, 1][i] * 10 + r)}</div>`).join('')}</div></div>
     <div class="txt"><h1>Sueca</h1><p class="lede">${invite ? t('invited', { c: linkCode }) : stats.p ? t(stats.b ? 'statsB' : 'stats', stats) : t('lede')}</p></div>
-    <div class="acts"><div class="who"><button class="pick" data-a="tile" aria-label="${t('pickTile')}">${avatarSVG(me.av)}</button><input class="field" id="nm" maxlength="14" autocomplete="nickname" enterkeyhint="done" placeholder="${t('name')}" aria-label="${t('name')}" value="${esc(me.name)}"></div>
+    <div class="acts"><div class="who"><button class="pick" data-a="tile" aria-label="${t('pickTile')}">${avatarSVG(me.av, me.name)}</button><input class="field" id="nm" maxlength="14" autocomplete="nickname" enterkeyhint="done" placeholder="${t('name')}" aria-label="${t('name')}" value="${esc(me.name)}"></div>
     ${invite ? `<div class="stack"><button class="btn main" data-a="sit">${t('sit')}</button></div><div class="foot"><button class="link" data-a="skip">${t('notMine')}</button></div>` : `
     <div class="stack"><button class="btn main" data-a="new">${t('newTable')}</button>
       <button class="btn" data-a="solo">${t(saved ? 'resume' : 'solo')}</button>
@@ -129,8 +131,9 @@ function lobby() {
     <div class="top"><button class="link" data-a="${S.solo ? 'leaveNow' : 'askLeave'}">${t('leave')}</button><button class="link" data-a="rules">${t('rules')}</button></div>
     ${S.solo ? '' : `<div class="ticket"><p>${t('tableCode')}</p><b>${S.code}</b><img src="/qr/${S.code}.svg" alt="QR"><button class="btn" data-a="share">${icon('share')}${t('share')}</button></div>
     <div class="round-table">${pos.map(([x, y], r) => { const i = (S.you + r) & 3, p = S.seats[i];
-      return `<button class="chair ${p ? '' : 'empty'} ${r ? '' : 'me'} ${p && !p.on ? 'off' : ''}" style="left:${x}%;top:${y}%" data-a="sitAt" data-i="${i}"><div class="face">${p ? avatarSVG(p.av) : icon('plus')}</div><span>${p ? esc(p.name) : t('empty')}</span></button>`; }).join('')}</div>
-    <p class="note" style="margin:0 0 18px">${t(host ? 'partnersHost' : 'partners')}</p>`}
+      return `<button class="chair k${r & 1} ${p ? '' : 'empty'} ${r ? '' : 'me'} ${p && !p.on ? 'off' : ''}" style="left:${x}%;top:${y}%" data-a="sitAt" data-i="${i}"><div class="face" data-face="${i}">${p ? avatarSVG(p.av, p.name) : icon('plus')}</div><span>${p ? esc(p.name) : t('empty')}</span></button>`; }).join('')}</div>
+    <p class="note" style="margin:0 0 18px">${t(host ? 'partnersHost' : 'partners')}</p>
+    <div class="talk"><div><b>${t('talk')}</b><small>${t('talkS')}</small></div>${['mic', 'cam'].map(k => `<button class="tb ${rtc.media[k] ? 'on' : ''}" data-a="${k}" aria-pressed="${rtc.media[k]}">${icon(rtc.media[k] ? k : k + 'off')}${t(k)}</button>`).join('')}</div>`}
     <div class="opts">
       ${optRow(t('level'), '', seg('level', o.level, [['easy', t('easy')], ['normal', t('normal')], ['hard', t('hard')]], dis))}
       ${optRow(t('speed'), '', seg('speed', o.speed, [['normal', t('slow')], ['fast', t('fast')]], dis))}
@@ -141,6 +144,7 @@ function lobby() {
     </div>
     ${host ? `<button class="btn main startbtn" data-a="start">${t(empties && !S.solo ? 'startBots' : 'start')}</button>` : `<p class="note">${t('waitHost', { n: esc(S.seats[S.host]?.name) })}</p>`}</div>`;
   $('#lobby').scrollTop = keep;
+  if (!S.solo) S.seats.forEach((p, i) => { const f = $(`#lobby [data-face="${i}"]`); if (p && f) attach(i, p, f); });
 }
 async function share() {
   const url = `${location.origin}/t/${S.code}`;
@@ -154,7 +158,7 @@ let G = {}, order = [], lifted = -1, pending = -1, drag = null, overT = null, ha
 const rel = i => (i - S.you + 4) & 3; // 0 me, 1 right, 2 opposite, 3 left
 
 function measure() {
-  const b = $('#game'), W = b.clientWidth, H = b.clientHeight, c = getComputedStyle($('#safe'));
+  const night = me.look === 'night', b = $('#game'), W = b.clientWidth, H = b.clientHeight, c = getComputedStyle($('#safe'));
   const st = parseFloat(c.paddingTop), sr = parseFloat(c.paddingRight), sb = parseFloat(c.paddingBottom), sl = parseFloat(c.paddingLeft);
   const land = W > H && H < 560, bar = (land ? 56 : 68) + st;
   const w = land ? Math.min(W * .105, H * .28 / 1.4) : Math.min(W * .235, H * .195 / 1.4, 132), h = w * 1.4;
@@ -163,9 +167,11 @@ function measure() {
   const cy = land ? (bar + handY - h / 2) / 2 + 4 : (tableTop + tableBot) / 2;
   const room = land ? handY - h / 2 - bar - 8 : tableBot - tableTop;
   const ts = Math.min(1.08, room / (h * 2.05), (W - sl - sr - 156) / (w * 2.98));
-  G = { W, H, w, h, land, bar, handY, cy, cx: W / 2, ts, sl, sr, sb };
+  G = { tilt: night ? 24 : 0, W, H, w, h, land, bar, handY, cy, cx: W / 2, ts, sl, sr, sb };
   const top = land ? { x: W / 2 + w * ts * 1.5 + 40, y: bar + 36 } : { x: W / 2, y: bar + 50 };
   G.seat = [land ? { x: sl + 44, y: H - sb - 96 } : { x: 44 + sl, y: handY - h / 2 - 38 }, { x: W - 42 - sr, y: cy }, top, { x: 42 + sl, y: cy }];
+  const tb = $('#table').style, tT = land ? bar + 26 : bar + 44, tB = handY - h / 2 - (land ? -30 : 88);
+  tb.left = (land ? W * .1 : 26) + sl + 'px'; tb.right = (land ? W * .1 : 26) + sr + 'px'; tb.top = tT + 'px'; tb.height = tB - tT + 'px'; b.style.setProperty('--cy', cy + 'px'); b.style.setProperty('--iw', Math.min(W, tB - tT) * .36 + 'px');
   b.classList.toggle('land', land); b.style.setProperty('--cw', w + 'px');
   document.documentElement.style.setProperty('--tb', H - handY + h / 2 + dock + 24 + 'px');
   const d = $('#dock').style;
@@ -182,11 +188,11 @@ function spot(loc, c, i = 0, n = 1) {
   }
   if (loc[0] === 't') { // trick position by relative seat
     const r = +loc[1], dx = [0, 1, 0, -1][r] * g.w * g.ts, dy = [.52, 0, -.52, 0][r] * g.h * g.ts;
-    return { x: g.cx + dx + wob(c, 1) * 2, y: g.cy + dy + wob(c, 2) * 3, r: wob(c, 3) * 3 + [0, 3, 0, -3][r], s: g.ts, z: 20 + i };
+    return { x: g.cx + dx + wob(c, 1) * 2, y: g.cy + dy + wob(c, 2) * 3, r: wob(c, 3) * 3 + [0, 3, 0, -3][r], s: g.ts, z: 20 + i, tilt: g.tilt };
   }
   if (loc[0] === 'u') { // the turned-up trump, lying in front of the dealer
     const r = +loc[1], p = g.seat[r], s = .62;
-    return r === 2 ? { x: g.land ? p.x + 78 : p.x + 84, y: p.y + (g.land ? 8 : 4), r: 7, s, z: 5 } : { x: p.x + (r === 1 ? -4 : 4), y: p.y + (g.land ? 74 : 104), r: r === 1 ? -7 : 7, s, z: 5 };
+    return r === 2 ? { x: g.land ? p.x + 78 : p.x + 84, y: p.y + (g.land ? 8 : 4), r: 7, s, z: 5, tilt: g.tilt } : { x: p.x + (r === 1 ? -4 : 4), y: p.y + (g.land ? 74 : 104), r: r === 1 ? -7 : 7, s, z: 5, tilt: g.tilt };
   }
   const p = g.seat[+loc[1]]; return { x: p.x, y: p.y, r: wob(c, 4) * 30, s: .3, z: 4 };
 }
@@ -194,7 +200,7 @@ function put(o, p, { delay = 0, dur } = {}) {
   const s = o.el.style;
   s.transitionDelay = delay ? delay + 's' : ''; s.transitionDuration = dur ? dur + 's' : '';
   s.zIndex = p.z; o.el.firstChild.style.transitionDelay = delay ? delay + 's' : '';
-  s.transform = `translate(${p.x - G.w / 2}px,${p.y - G.h / 2}px) rotate(${p.r}deg) scale(${p.s})`;
+  s.transform = `translate(${p.x - G.w / 2}px,${p.y - G.h / 2}px)${p.tilt ? ` rotateX(${p.tilt}deg)` : ''} rotate(${p.r}deg) scale(${p.s})`;
 }
 function make(c, at, down) {
   const el = document.createElement('button'); el.className = 'card' + (down ? ' down' : ''); el.dataset.c = c; el.tabIndex = -1;
@@ -259,7 +265,7 @@ function render(p) {
     setTimeout(() => { const o = els.get(c); if (o && S?.phase === 'trick') { o.el.classList.add('win'); o.el.style.zIndex = 60; if (S.last.pts && S.opts.count) plus(S.last.winner, S.last.pts); } }, 420);
   }
   if (myTurn && (!p || p.turn !== S.turn || p.phase !== 'play')) { snd('turn'); buzz(25); }
-  drawBar(); drawSeats(); drawDock();
+  drawBar(); drawSeats(); drawDock(); spotlight();
   if (S.phase === 'handEnd') { const again = p?.phase === 'handEnd'; if (again) drawOver(false); else { clearTimeout(overT); overT = setTimeout(() => S?.phase === 'handEnd' && drawOver(true), p ? 650 : 0); } }
   else { clearTimeout(overT); $('#over').hidden = true; }
 }
@@ -296,11 +302,12 @@ function drawBar() {
   $('#slip').innerHTML = tallySVG(S.tally, S.you, { show: G.W < 480 && !G.land ? (S.tally.length > 1 ? 2 : 1) : 4 }).svg; $('#slip').setAttribute('aria-label', t('review'));
   const nm = t(SUITS[S.trump]);
   $('#call').hidden = !S.opts.renuncia; $('#call').setAttribute('aria-label', t('callQ'));
+  $('#inlay').innerHTML = suitSVG(S.trump); $('#inlay').className = S.trump === 1 || S.trump === 2 ? 'r' : '';
   $('#trump').innerHTML = `${suitSVG(S.trump)}<span>${t('trump')}</span>`; $('#trump').title = t('trumpIs', { s: nm });
 }
 function seatHTML(p, i) {
   const act = S.turn === i && S.phase === 'play';
-  return `<div class="face">${avatarSVG(p.av)}${i === S.dealer ? '<div class="deal">D</div>' : ''}${p.mic ? `<div class="mute">${icon('mic')}</div>` : ''}</div><div class="nm">${esc(p.name)}</div><div class="n">${'<i></i>'.repeat(p.n)}</div>`;
+  return `<div class="face" data-face="${i}">${avatarSVG(p.av, p.name)}${i === S.dealer ? '<div class="deal">D</div>' : ''}${p.mic ? `<div class="mute">${icon('mic')}</div>` : !p.bot && !S.solo ? `<div class="mute no">${icon('micoff')}</div>` : ''}</div><div class="nm">${esc(p.name)}</div><div class="n">${'<i></i>'.repeat(p.n)}</div>`;
 }
 const vids = new Map();
 function drawSeats() {
@@ -310,16 +317,33 @@ function drawSeats() {
     if (!e) { e = document.createElement('div'); e.dataset.s = i; box.append(e); }
     const html = seatHTML(p, i); if (e.h !== html) { e.innerHTML = e.h = html; }
     const st = i === S.you ? rtc.media.local : rtc.media.streams.get(i), cam = p.cam && st?.getVideoTracks().length;
-    e.className = `seat r${r}${S.turn === i && S.phase === 'play' ? ' act' : ''}${p.on ? '' : ' off'}${cam ? ' cam' : ''}`;
+    e.className = `seat r${r} k${r & 1}${e.classList.contains('big') && cam ? ' big' : ''}${S.turn === i && S.phase === 'play' ? ' act' : ''}${p.on ? '' : ' off'}${cam ? ' cam' : ''}`;
     e.style.left = G.seat[r].x + 'px'; e.style.top = G.seat[r].y + 'px';
-    let v = vids.get(i);
-    if (st && !p.bot) {
-      if (!v) { v = document.createElement('video'); v.autoplay = v.playsInline = true; v.setAttribute('playsinline', ''); vids.set(i, v); }
-      v.muted = i === S.you; if (v.srcObject !== st) v.srcObject = st; v.style.opacity = cam ? 1 : 0;
-      if (v.parentNode !== e.firstChild) { e.firstChild.insertBefore(v, e.firstChild.firstChild.nextSibling); }
-      if (i === S.you) v.style.scale = '-1 1'; v.play?.().catch(() => {});
-    } else if (v) { v.srcObject = null; v.remove(); vids.delete(i); }
+    attach(i, p, e.firstChild);
   });
+}
+// Puts a player's live picture and voice on their seat, in the lobby and at the table.
+function attach(i, p, box) {
+  const st = i === S.you ? rtc.media.local : rtc.media.streams.get(i), cam = p.cam && st?.getVideoTracks().length;
+  let v = vids.get(i);
+  if (st && !p.bot) {
+    if (!v) { v = document.createElement('video'); v.autoplay = v.playsInline = true; v.setAttribute('playsinline', ''); vids.set(i, v); }
+    v.muted = i === S.you; if (v.srcObject !== st) v.srcObject = st; v.style.opacity = cam ? 1 : 0;
+    if (v.parentNode !== box) box.insertBefore(v, box.firstChild.nextSibling);
+    v.style.scale = i === S.you ? '-1 1' : ''; if (v.paused) v.play?.().catch(() => {});
+  } else if (v) { v.srcObject = null; v.remove(); vids.delete(i); }
+}
+setInterval(() => { // green ring around whoever is talking
+  if (!S || S.solo) return;
+  S.seats.forEach((p, i) => {
+    const on = p && !p.bot && p.mic && rtc.speaking(audio(), i, i === S.you ? rtc.media.local : rtc.media.streams.get(i));
+    document.querySelectorAll(`[data-face="${i}"]`).forEach(f => f.classList.toggle('talks', !!on));
+  });
+}, 120);
+addEventListener('pointerdown', () => vids.forEach(v => v.paused && v.play().catch(() => {})));
+function spotlight() {
+  const i = S.phase === 'trick' ? S.last.winner : S.phase === 'play' ? S.turn : S.dealer, p = G.seat[rel(i)], b = $('#beam');
+  b.style.transform = `translate(${rel(i) ? p.x : G.cx}px,${rel(i) ? p.y : G.handY - G.h / 2}px)`; b.className = rel(i) & 1 ? 'b' : 'a';
 }
 function drawDock() {
   const a = teamOf(S.you), nm = i => esc(S.seats[i].name), st = $('#status'); clearInterval(countT);
@@ -329,11 +353,10 @@ function drawDock() {
   else if (S.last) m = S.last.winner === S.you ? t('takesYou') : t('takes', { n: nm(S.last.winner) });
   const sub = S.pts ? t('points', { a: S.pts[a], b: S.pts[1 - a] }) : t('tricks', { a: S.took[a], b: S.took[1 - a] });
   st.className = S.phase === 'play' && S.turn === S.you ? 'go' : '';
-  st.innerHTML = `${m}<span id="clk"></span><small>${sub}${S.mult > 1 ? `. ${t('double')}` : ''}</small>`;
+  st.innerHTML = `<div class="ln"><span>${m}</span><i id="clk"></i></div><small>${sub}${S.mult > 1 ? `. ${t('double')}` : ''}</small>`;
   if (S.left && S.phase === 'play') { const end = Date.now() + S.left; const f = () => { const s = Math.ceil((end - Date.now()) / 1000), k = $('#clk'); if (k) k.textContent = s <= 15 && s >= 0 ? ` ${s}` : ''; }; f(); countT = setInterval(f, 500); }
   const b = (a2, ic, l, on) => `<button class="round ${on ? 'on' : ''}" data-a="${a2}" aria-label="${l}">${icon(ic)}</button>`;
-  const others = S.seats.some((p, i) => i !== S.you && !p.bot);
-  const h = (S.solo ? b('hint', 'bulb', t('hint')) : others ? b('mic', 'mic', t('mic'), rtc.media.mic) + b('cam', 'cam', t('cam'), rtc.media.cam) + b('say', 'chat', t('say')) : b('say', 'chat', t('say')));
+  const h = (S.solo ? b('hint', 'bulb', t('hint')) : b('mic', rtc.media.mic ? 'mic' : 'micoff', t('mic'), rtc.media.mic) + b('cam', rtc.media.cam ? 'cam' : 'camoff', t('cam'), rtc.media.cam) + b('say', 'chat', t('say')));
   const tl = $('#tools'); if (tl.h !== h) tl.innerHTML = tl.h = h;
 }
 function bubble(i, txt) {
@@ -354,7 +377,7 @@ function drawOver(first) {
   if (first) {
     const T = tallySVG(S.tally, S.you, { show: 3, names: [t('us'), t('them')], draw: r.win >= 0 ? { from: r.from } : null });
     box.innerHTML = `<div class="sheetpaper ${won ? '' : 'bad'}"><div><h2>${title}</h2>
-      ${r.kind === 'renuncia' ? '' : `<div class="score"><div class="${r.win === 1 - a ? 'lose' : ''}"><small>${t('us')}</small>${r.pts[a]}</div><div class="${won ? 'lose' : ''}"><small>${t('them')}</small>${r.pts[1 - a]}</div></div>`}
+      ${r.kind === 'renuncia' ? '' : `<div class="score"><div class="k0 ${r.win === 1 - a ? 'lose' : ''}"><small>${t('us')}</small>${r.pts[a]}</div><div class="k1 ${won ? 'lose' : ''}"><small>${t('them')}</small>${r.pts[1 - a]}</div></div>`}
       <p>${text}${over ? ` ${t('matches', mc)}` : ''}</p></div>
       <div class="bigtally">${T.svg}</div>
       <div><button class="btn main" data-a="ready">${t(over ? 'nextMatch' : 'nextHand')}</button><p class="waiting"></p></div></div>`;
@@ -373,7 +396,7 @@ function drawOver(first) {
 function party() { // shards of tile
   if (lostPointer.matches) return;
   const c = $('#fx'), x = c.getContext('2d'), d = Math.min(2, devicePixelRatio), W = c.width = innerWidth * d, H = c.height = innerHeight * d;
-  const col = ['#17389A', '#F0AE1C', '#fff', '#C4162A', '#1F7A56', '#8FB0F5'];
+  const col = me.look === 'night' ? ['#F5A524', '#FFC861', '#E8E4DA', '#6AA8FF', '#8A560C', '#fff'] : ['#17389A', '#F0AE1C', '#fff', '#C4162A', '#1F7A56', '#8FB0F5'];
   const ps = Array.from({ length: 130 }, (_, i) => ({ x: W * (i % 2 ? .02 : .98), y: H * .7, vx: (i % 2 ? 1 : -1) * (4 + Math.random() * 13) * d, vy: -(9 + Math.random() * 17) * d, r: Math.random() * 6, vr: (Math.random() - .5) * .3, s: (7 + Math.random() * 11) * d, c: col[i % 6], k: 3 + (i % 3) }));
   let n = 0, last = performance.now();
   (function f(now) {
@@ -437,6 +460,7 @@ function tap(c) {
 }
 addEventListener('pointerup', drop); addEventListener('pointercancel', drop);
 $('#cards').addEventListener('keydown', e => { const el = e.target.closest('.card.mine'); if (el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); tap(+el.dataset.c); } });
+$('#seats').addEventListener('click', e => { const s = e.target.closest('.seat.cam'); if (!s) return; const was = s.classList.contains('big'); $('#seats').querySelectorAll('.big').forEach(x => x.classList.remove('big')); s.classList.toggle('big', !was); });
 $('#felt').addEventListener('pointerdown', () => { if (S && lifted >= 0) { lifted = -1; layHand(); } });
 
 /* ---------- sheets ---------- */
@@ -446,6 +470,7 @@ function settingsSheet() {
   const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1), and = /Android/.test(navigator.userAgent);
   const inGame = S && S.phase !== 'lobby';
   openSheet(`<h2>${t('settings')}</h2><div class="opts">
+    ${optRow(t('look'), '', seg('me.look', me.look, [['night', t('lookNight')], ['tile', t('lookTile')]]))}
     ${optRow(t('sound'), '', seg('me.sound', me.sound, [[false, t('off')], [true, t('yes')]]))}
     ${optRow(t('oneTap'), t('oneTapS'), seg('me.oneTap', me.oneTap, [[false, t('off')], [true, t('yes')]]))}
     ${optRow(t('letters'), '', seg('me.letters', me.letters, [['KQJ', 'K Q J'], ['RDV', 'R D V']]))}
@@ -459,7 +484,7 @@ const rulesSheet = () => openSheet(`<h2>${t('rules')}</h2><h3>${t('r1h')}</h3><p
 
 const ACT = {
   lang() { me.lang = me.lang === 'pt' ? 'en' : 'pt'; saveMe(); setLang(me.lang); if (!$('#nm').value !== !me.name) me.name = $('#nm').value.trim(); home(); },
-  tile() { me.name = $('#nm').value.trim(); me.av = (me.av + 1) % 8; saveMe(); $('.pick').innerHTML = avatarSVG(me.av); snd('lift'); },
+  tile() { me.name = $('#nm').value.trim(); me.av = (me.av + 1) % 8; saveMe(); $('.pick').innerHTML = avatarSVG(me.av, me.name); snd('lift'); },
   settings: settingsSheet, rules: rulesSheet, close: closeSheet,
   new() { if (named()) { session = null; connect(hello({ t: 'create' })); } },
   solo() { me.name = $('#nm').value.trim().slice(0, 14); saveMe(); startSolo(store.get('solo', null)); },
@@ -485,8 +510,8 @@ addEventListener('click', e => {
   if (b.dataset.seg) {
     const k = b.dataset.seg, v = JSON.parse(b.dataset.v);
     if (!k.startsWith('me.')) return send({ t: 'opts', opts: { [k]: v } });
-    me[k.slice(3)] = v; saveMe(); setLang(me.lang); setSound(me.sound); setLetters(me.letters); settingsSheet();
-    if (S && S.phase !== 'lobby') { els.forEach((o, c) => { o.el.querySelector('.f').innerHTML = cardSVG(c); }); $('#tools').h = ''; render(S); } else if (S) lobby(); else { const n = $('#nm').value; home(); $('#nm').value = n; }
+    me[k.slice(3)] = v; saveMe(); setLang(me.lang); setSound(me.sound); setLetters(me.letters); applyLook(); settingsSheet();
+    if (S && S.phase !== 'lobby') { show('game'); measure(); els.forEach(o => { o.el.querySelector('.b').innerHTML = backSVG(); }); $('#seats').innerHTML = ''; els.forEach((o, c) => { o.el.querySelector('.f').innerHTML = cardSVG(c); }); $('#tools').h = ''; render(S); } else if (S) lobby(); else { const n = $('#nm').value; home(); $('#nm').value = n; }
     return;
   }
   ACT[b.dataset.a]?.(b);
@@ -498,8 +523,11 @@ addEventListener('pointerdown', unlock, { capture: true }); addEventListener('to
 document.addEventListener('gesturestart', e => e.preventDefault());
 new ResizeObserver(() => { if (S && S.phase !== 'lobby' && !$('#game').hidden) { measure(); drag = null; els.forEach((o, c) => { if (o.loc[0] === 't') put(o, spot(o.loc, c, S.trick.indexOf(c))); else if (o.loc[0] === 'u') put(o, spot(o.loc, c)); }); if (S.phase !== 'deal') layHand(); drawBar(); drawSeats(); } }).observe($('#game'));
 
+/* the cards on the front page lean towards your finger */
+addEventListener('pointermove', e => { const f = document.querySelector('.hero .fan'); if (f && me.look === 'night' && !lostPointer.matches) { f.style.setProperty('--ry', (e.clientX / innerWidth - .5) * 34 + 'deg'); f.style.setProperty('--rx', 14 - (e.clientY / innerHeight - .5) * 22 + 'deg'); } });
+
 /* ---------- start ---------- */
-$('#defs').innerHTML = DEFS;
+applyLook();
 document.documentElement.style.setProperty('--tiles', tileURL('#1F45AE', '#F0AE1C', '#F7FAFF'));
 document.documentElement.style.setProperty('--grain', `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="180" height="180"><filter id="n"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2"/><feColorMatrix type="saturate" values="0"/></filter><rect width="180" height="180" filter="url(#n)"/></svg>')}")`);
 if (linkCode && session?.code !== linkCode) session = null;

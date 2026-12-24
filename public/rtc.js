@@ -4,7 +4,22 @@ const peers = new Map(); // seat -> { pc, cid, polite, ... }
 export const media = { mic: false, cam: false, streams: new Map(), onchange: () => {} };
 
 export function init(sender) { send = sender; }
-async function config() { try { ice ||= await (await fetch('/ice')).json(); } catch { ice = []; } return { iceServers: ice }; }
+let iceAt = 0, waiting = [];
+export function gotIce(list) { ice = list; iceAt = Date.now(); waiting.splice(0).forEach(f => f()); }
+async function config() {
+  if (!ice || Date.now() - iceAt > 6 * 3600e3) {
+    send({ t: 'ice' });
+    await Promise.race([new Promise(r => waiting.push(r)), new Promise(r => setTimeout(r, 4000))]);
+  }
+  return { iceServers: ice || [] };
+}
+// Small picture, small bill: a face at avatar size does not need more than this.
+function thrift(pc) {
+  for (const s of pc.getSenders()) if (s.track?.kind === 'video') {
+    const p = s.getParameters(); if (!p.encodings?.length || p.encodings[0].maxBitrate) continue;
+    p.encodings[0].maxBitrate = 260000; s.setParameters(p).catch(() => {});
+  }
+}
 
 function close(seat) { const p = peers.get(seat); if (p) { p.dead = true; p.pc?.close(); peers.delete(seat); media.streams.delete(seat); media.onchange(); } }
 async function open(seat, cid) {
@@ -25,7 +40,7 @@ async function open(seat, cid) {
       s.getTracks().filter(t => t.kind === e.track.kind).forEach(t => s.removeTrack(t));
       s.addTrack(e.track); media.streams.set(seat, s); media.onchange();
     };
-    pc.oniceconnectionstatechange = () => { if (pc.iceConnectionState === 'failed') pc.restartIce(); };
+    pc.oniceconnectionstatechange = () => { if (pc.iceConnectionState === 'failed') pc.restartIce(); if (pc.iceConnectionState === 'connected') thrift(pc); };
     if (p.dead) return pc.close();
     stream?.getTracks().forEach(t => pc.addTrack(t, stream));
   })();
@@ -38,7 +53,7 @@ export async function signal(from, cid, d) {
     if (d.s) {
       const clash = d.s.type === 'offer' && (p.making || pc.signalingState !== 'stable');
       p.ignore = !p.polite && clash; if (p.ignore) return;
-      await pc.setRemoteDescription(d.s);
+      await pc.setRemoteDescription(d.s); thrift(pc);
       if (d.s.type === 'offer') { await pc.setLocalDescription(); send({ t: 'rtc', to: from, d: { s: pc.localDescription } }); }
     } else if (d.c) { try { await pc.addIceCandidate(d.c); } catch (e) { if (!p.ignore) throw e; } }
   }).catch(() => {});
@@ -74,4 +89,19 @@ export async function toggle(kind) {
 export function stop() {
   [...peers.keys()].forEach(close); stream?.getTracks().forEach(t => t.stop());
   stream = null; media.local = null; media.mic = media.cam = false; me = -1;
+}
+
+// Who is talking right now? Lights up the speaker's picture.
+const meters = new Map();
+export function speaking(ctx, seat, st) {
+  const tr = st?.getAudioTracks()[0]; let m = meters.get(seat);
+  if (!ctx || ctx.state !== 'running' || !tr) { if (m) { m.src.disconnect(); meters.delete(seat); } return false; }
+  if (!m || m.id !== tr.id) {
+    m?.src.disconnect();
+    const an = ctx.createAnalyser(); an.fftSize = 256; const src = ctx.createMediaStreamSource(new MediaStream([tr])); src.connect(an);
+    m = { id: tr.id, src, an, buf: new Uint8Array(an.fftSize), hold: 0 }; meters.set(seat, m);
+  }
+  m.an.getByteTimeDomainData(m.buf); let e = 0; for (const v of m.buf) e += (v - 128) ** 2;
+  if (Math.sqrt(e / m.buf.length) > 4.5) m.hold = 3; else if (m.hold) m.hold--;
+  return m.hold > 0;
 }

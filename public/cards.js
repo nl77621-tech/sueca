@@ -1,7 +1,12 @@
 // All card art is drawn here, in code: Portuguese faience colours, tile-patterned courts, a tiled back.
 import { SUITS, RANKS, suitOf, rankOf } from '/shared/engine.js';
 
-const RED = '#C4162A', INK = '#15224F', COB = '#1F45AE', OCH = '#F0AE1C', GLZ = '#FFFFFF', SKIN = '#F6D5B4';
+let RED = '#C4162A', INK = '#15224F', COB = '#1F45AE', OCH = '#F0AE1C', night = false;
+const GLZ = '#FFFFFF', SKIN = '#F6D5B4';
+export function setDeck(look) {
+  night = look === 'night';
+  [RED, INK, COB, OCH] = night ? ['#D81E3A', '#151A22', '#2C5FC4', '#F5A524'] : ['#C4162A', '#15224F', '#1F45AE', '#F0AE1C'];
+}
 const SHAPE = [
   'M50 8C58 27 88 41 88 63C88 80 66 84 55 71C56 82 60 89 67 93H33C40 89 44 82 45 71C34 84 12 80 12 63C12 41 42 27 50 8Z',
   'M50 92C40 76 9 58 9 33C9 9 40 5 50 28C60 5 91 9 91 33C91 58 60 76 50 92Z',
@@ -10,7 +15,7 @@ const SHAPE = [
 ];
 export const suitColor = s => (s === 1 || s === 2 ? RED : INK);
 export const suitSVG = (s, fill) => `<svg class="suit" viewBox="0 0 100 100" aria-hidden="true"><path d="${SHAPE[s]}" fill="${fill || suitColor(s)}"/></svg>`;
-const pip = (s, x, y, w, flip, fill) => `<path d="${SHAPE[s]}" fill="${fill || suitColor(s)}" transform="translate(${x} ${y}) ${flip ? 'rotate(180)' : ''} scale(${w / 100}) translate(-50 -50)"/>`;
+const pip = (s, x, y, w, flip, fill) => `<path class="pp" d="${SHAPE[s]}" fill="${fill || suitColor(s)}" transform="translate(${x} ${y}) ${flip ? 'rotate(180)' : ''} scale(${w / 100}) translate(-50 -50)"/>`;
 
 const L = 35, R = 69, M = 52, T = 27, B = 113, H = 70;
 const PIPS = {
@@ -79,22 +84,36 @@ export const cardName = c => face(RANKS[rankOf(c)]) + '♠♥♦♣'[suitOf(c)];
 export function cardSVG(c) {
   const s = suitOf(c), r = RANKS[rankOf(c)], col = suitColor(s);
   const art = r === 'A' ? ace(s) : 'KQJ'.includes(r) ? court(r, s) : PIPS[r].map(([x, y, f]) => pip(s, x + 6, y, 23, f)).join('');
+  if (night) {
+    const big = r === 'A' ? pip(s, 55, 80, 74) : 'KQJ'.includes(r) ? `<g transform="translate(0 3)">${court(r, s)}</g>` : pip(s, 63, 97, 58);
+    return `<svg viewBox="0 0 100 140" aria-hidden="true"><rect width="100" height="140" rx="9" fill="url(#cardface)"/>${big}<text x="${'KQJ'.includes(r) ? 12.5 : 15.5}" y="27" text-anchor="middle" class="ix nx" fill="${col}">${face(r)}</text>${pip(s, 'KQJ'.includes(r) ? 12.5 : 15.5, 41, 17)}<rect x=".5" y=".5" width="99" height="139" rx="8.6" fill="none" stroke="#fff" stroke-opacity=".9"/></svg>`;
+  }
   const idx = `<text x="12.5" y="24" text-anchor="middle" class="ix" fill="${col}">${face(r)}</text>${pip(s, 12.5, 36, 15.5)}`;
   return `<svg viewBox="0 0 100 140" aria-hidden="true"><rect width="100" height="140" rx="8" fill="#fff"/>${art}${idx}<rect x=".5" y=".5" width="99" height="139" rx="7.6" fill="none" stroke="#C3CCE0" stroke-width="1"/></svg>`;
 }
-export const backSVG = () => `<svg viewBox="0 0 100 140" aria-hidden="true"><rect width="100" height="140" rx="8" fill="#fff"/><rect x="5" y="5" width="90" height="130" rx="4" fill="url(#tile)"/><rect x="5" y="5" width="90" height="130" rx="4" fill="none" stroke="${COB}" stroke-width="2"/></svg>`;
+export const backSVG = () => night ? `<svg viewBox="0 0 100 140" aria-hidden="true"><rect width="100" height="140" rx="9" fill="#F2F3F5"/><rect x="4" y="4" width="92" height="132" rx="6" fill="url(#nback)"/><rect x="8.5" y="8.5" width="83" height="123" rx="3.5" fill="none" stroke="#F5A524" stroke-width="1"/><circle cx="50" cy="70" r="14" fill="#151A22" stroke="#F5A524"/><circle cx="50" cy="70" r="8.5" fill="url(#amb)"/></svg>` : `<svg viewBox="0 0 100 140" aria-hidden="true"><rect width="100" height="140" rx="8" fill="#fff"/><rect x="5" y="5" width="90" height="130" rx="4" fill="url(#tile)"/><rect x="5" y="5" width="90" height="130" rx="4" fill="none" stroke="${COB}" stroke-width="2"/></svg>`;
 
 // One azulejo, used for the card backs, the walls and the avatars.
 const TILE = (a, b, g) => `<rect width="30" height="30" fill="${g}"/><g fill="${a}"><path d="M15 2C19 7 19 11 15 15C11 11 11 7 15 2Z"/><path d="M15 28C19 23 19 19 15 15C11 19 11 23 15 28Z"/><path d="M2 15C7 11 11 11 15 15C11 19 7 19 2 15Z"/><path d="M28 15C23 11 19 11 15 15C19 19 23 19 28 15Z"/><path d="M0 0H8A8 8 0 0 1 0 8ZM30 0V8A8 8 0 0 1 22 0ZM0 30V22A8 8 0 0 1 8 30ZM30 30H22A8 8 0 0 1 30 22Z"/></g><g fill="${b}"><circle cx="15" cy="15" r="2.6"/><path d="M0 0H4A4 4 0 0 1 0 4ZM30 0V4A4 4 0 0 1 26 0ZM0 30V26A4 4 0 0 1 4 30ZM30 30H26A4 4 0 0 1 30 26Z"/><path d="M6.5 6.5L10.5 8L8 10.5ZM23.5 6.5L19.5 8L22 10.5ZM6.5 23.5L10.5 22L8 19.5ZM23.5 23.5L19.5 22L22 19.5Z"/></g>`;
-export const DEFS = `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+export const defs = () => `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
   <pattern id="tile" width="30" height="30" patternUnits="userSpaceOnUse" x="5" y="10">${TILE(COB, OCH, '#F7FAFF')}</pattern>
   <pattern id="clothB0" width="10" height="10" patternUnits="userSpaceOnUse"><rect width="10" height="10" fill="${COB}"/><path d="M5 1L9 5L5 9L1 5Z" fill="${OCH}"/><circle cx="5" cy="5" r="1.5" fill="${INK}"/></pattern>
   <pattern id="clothB1" width="9" height="9" patternUnits="userSpaceOnUse"><rect width="9" height="9" fill="${INK}"/><circle cx="4.5" cy="4.5" r="2.6" fill="#8FB0F5"/><circle cx="4.5" cy="4.5" r="1" fill="${OCH}"/></pattern>
   <pattern id="clothR0" width="9" height="9" patternUnits="userSpaceOnUse"><rect width="9" height="9" fill="${RED}"/><path d="M0 4.5H9M4.5 0V9" stroke="${OCH}" stroke-width="1.5"/><circle cx="4.5" cy="4.5" r="1.8" fill="#fff"/></pattern>
   <pattern id="clothR1" width="10" height="10" patternUnits="userSpaceOnUse"><rect width="10" height="10" fill="${RED}"/><path d="M5 1.4C8 4 8 6 5 8.6C2 6 2 4 5 1.4Z" fill="#fff"/><circle cx="5" cy="5" r="1.2" fill="${COB}"/></pattern>
+  <pattern id="nback" width="12" height="12" patternUnits="userSpaceOnUse" x="50" y="70"><rect width="12" height="12" fill="#1B2230"/><path d="M0 0L12 12M12 0L0 12" stroke="#39465C" stroke-width="1"/><circle cx="6" cy="6" r="1.3" fill="#6AA8FF"/></pattern>
+  <linearGradient id="cardface" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#E9EBEF"/></linearGradient>
+  <linearGradient id="cyl" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff"/><stop offset=".45" stop-color="#CFCABD"/><stop offset="1" stop-color="#7B766B"/></linearGradient>
+  <linearGradient id="cylh" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset=".45" stop-color="#CFCABD"/><stop offset="1" stop-color="#7B766B"/></linearGradient>
+  <radialGradient id="amb" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="#FFF1CF"/><stop offset=".4" stop-color="#F5A524"/><stop offset="1" stop-color="#8A560C"/></radialGradient>
+  <radialGradient id="blu" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="#F0F6FF"/><stop offset=".4" stop-color="#6AA8FF"/><stop offset="1" stop-color="#234E8E"/></radialGradient>
+  <radialGradient id="ambg"><stop offset=".3" stop-color="#F5A524" stop-opacity=".55"/><stop offset="1" stop-color="#F5A524" stop-opacity="0"/></radialGradient>
+  <radialGradient id="blug"><stop offset=".3" stop-color="#6AA8FF" stop-opacity=".55"/><stop offset="1" stop-color="#6AA8FF" stop-opacity="0"/></radialGradient>
+  ${DISC.map(([a, b], i) => `<radialGradient id="disc${i}" cx=".35" cy=".28" r=".85"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></radialGradient>`).join('')}
   <clipPath id="half"><rect x="14" y="-3" width="72" height="73"/></clipPath></defs></svg>`;
 
 const AV = [[COB, OCH], [RED, OCH], ['#1F7A56', OCH], ['#5F2C6B', '#F2B8C6'], ['#C96A12', COB], ['#0E7C8C', '#F7D774'], [INK, RED], ['#8A2F4F', '#8FD0B5']];
-export const avatarSVG = i => { const [a, b] = AV[i % 8]; return `<svg viewBox="0 0 30 30" aria-hidden="true">${TILE(a, b, '#F7FAFF')}</svg>`; };
+const DISC = [['#7FA8FF', '#2749A8'], ['#FF8A8A', '#A11D33'], ['#6FE0B4', '#0F6B4C'], ['#D59BFF', '#5C2A92'], ['#FFC27A', '#A9560C'], ['#7FE3F0', '#0B6273'], ['#C9D2E0', '#3A4558'], ['#FF9FCB', '#8C1F5A']];
+export const avatarSVG = (i, name = '') => { if (night) { return `<svg viewBox="0 0 60 60" aria-hidden="true"><rect width="60" height="60" fill="url(#disc${i % 8})"/><text x="30" y="40" text-anchor="middle" class="mono">${(name.match(/[\p{L}\p{N}]/u) || ['?'])[0].toUpperCase()}</text></svg>`; } const [a, b] = AV[i % 8]; return `<svg viewBox="0 0 30 30" aria-hidden="true">${TILE(a, b, '#F7FAFF')}</svg>`; };
 export const tileURL = (a, b, g) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 30">${TILE(a, b, g)}</svg>`)}")`;
 export { SUITS };

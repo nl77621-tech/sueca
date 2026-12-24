@@ -1,4 +1,5 @@
 let ctx, out, on = true, noise;
+export const audio = () => ctx;
 export const setSound = v => { on = v; };
 export function unlock() {
   try {
