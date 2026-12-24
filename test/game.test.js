@@ -132,3 +132,18 @@ test('the table waits while someone is away sending an invite', () => {
     r.join({ token: 'a' }); r.drop(0); assert.ok(ms <= 20000); // back again: normal patience
   } finally { globalThis.setTimeout = real; clearTimeout(r.timer); }
 });
+test('a hand never gets stuck on someone who dropped off', () => {
+  const real = globalThis.setTimeout; const timers = [];
+  globalThis.setTimeout = (f, n) => { timers.push([f, n]); return real(() => {}, 0); };
+  try {
+    const r = new Room({ code: 'T' }); r.join({ name: 'A', token: 'a' }); r.join({ name: 'B', token: 'b' }); r.handle(0, { t: 'start' });
+    const s = r.s; const end = () => { s.pts = [58, 62]; r.finish({ win: 1, base: 1, kind: 'single' }); };
+    // A is ready, then B's phone drops: the next hand must start at once
+    end(); let n = s.handNo; r.handle(0, { t: 'ready' }); assert.equal(s.handNo, n); r.drop(2);
+    timers.at(-1)[1] <= 1500 && timers.at(-1)[0](); assert.equal(s.handNo, n + 1);
+    // B flickering on and off must not keep pushing the deadline back
+    r.join({ token: 'b' }); end(); s.endAt = Date.now() - 1000;
+    r.drop(2); r.join({ token: 'b' }); assert.ok(timers.at(-1)[1] <= 1500, `still waiting ${timers.at(-1)[1]} ms`);
+    clearTimeout(r.timer);
+  } finally { globalThis.setTimeout = real; }
+});

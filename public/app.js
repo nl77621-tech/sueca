@@ -75,8 +75,9 @@ document.addEventListener('visibilitychange', () => {
   else if (wantOpen && !ws) { tries = 0; connect(); }
 });
 function send(m) {
-  if (solo) { solo.handle(solo.s.host, m); return; }
-  if (ws?.readyState === 1) ws.send(JSON.stringify(m));
+  if (solo) { solo.handle(solo.s.host, m); return true; }
+  if (ws?.readyState !== 1) { if (wantOpen && !ws) { tries = 0; connect(); } return false; }
+  ws.send(JSON.stringify(m)); return true;
 }
 rtc.init(send); rtc.media.onchange = () => S && (S.phase === 'lobby' ? lobby() : (drawSeats(), drawDock()));
 
@@ -419,7 +420,11 @@ function drawOver(first) {
   }
   const mine = S.seats[S.you].ready, slow = S.seats.filter(x => !x.bot && x.on && !x.ready).map(x => esc(x.name));
   const bt = box.querySelector('[data-a=ready]'); if (bt) bt.disabled = mine;
-  const wt = box.querySelector('.waiting'); if (wt) wt.innerHTML = mine && slow.length ? t('waitingFor', { n: slow.join(', ') }) : '';
+  const wt = box.querySelector('.waiting'); clearInterval(countT);
+  if (wt) {
+    const end = Date.now() + (S.left || 0), who = mine && slow.length ? t('waitingFor', { n: slow.join(', ') }) + '. ' : '';
+    const f = () => { const s = Math.ceil((end - Date.now()) / 1000); wt.innerHTML = who + (S?.left && s > 0 ? t('startsIn', { s }) : ''); }; f(); countT = setInterval(f, 500);
+  }
 }
 function party() { // shards of tile
   if (lostPointer.matches) return;
@@ -542,7 +547,11 @@ const ACT = {
   start() { send({ t: 'start' }); },
   sitAt(b) { const i = +b.dataset.i; if (i !== S.you && (!S.seats[i] || S.you === S.host)) send({ t: 'sit', seat: i }); },
   askLeave() { openSheet(`<h2>${t('leaveQ')}</h2>${S?.phase !== 'lobby' && !S?.solo ? `<p>${t('leaveS')}</p>` : ''}<div class="stack" style="margin-top:14px"><button class="btn warn" data-a="leaveNow">${t('leave')}</button><button class="btn main" data-a="close">${t('stay')}</button></div>`); },
-  leaveNow: leave, ready(b) { b.disabled = true; send({ t: 'ready' }); }, hint() { send({ t: 'hint' }); },
+  leaveNow: leave,
+  ready(b) { // keeps asking until the table has heard it, so a tap is never lost to a weak signal
+    b.disabled = true; const hand = S.handNo; let n = 0;
+    (function ask() { if (!S || S.phase !== 'handEnd' || S.handNo !== hand || S.seats[S.you].ready) return; send({ t: 'ready' }); if (n++ < 20) setTimeout(ask, 1500); else b.disabled = false; })();
+  }, hint() { send({ t: 'hint' }); },
   say() { openSheet(`<h2>${t('say')}</h2><div class="says">${SAY.map(([a, b], i) => `<button class="btn" data-a="sayIt" data-i="${i}">${a}${lang() === 'en' && b ? `<small>${b}</small>` : ''}</button>`).join('')}</div>`); },
   sayIt(b) { closeSheet(); send({ t: 'say', p: +b.dataset.i }); },
   async mic() { try { await rtc.toggle('mic'); } catch { toast(t('noMedia')); } }, async cam() { try { await rtc.toggle('cam'); } catch { toast(t('noMedia')); } },

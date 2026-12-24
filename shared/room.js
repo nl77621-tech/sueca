@@ -43,6 +43,7 @@ export class Room {
       s.seats[i] = { name: this.unique(cleanName(name) || 'Jogador', i), av: cleanAv(av), token, bot: false };
     }
     const p = s.seats[i];
+    if (s.phase === 'handEnd' && !this.anyLive()) s.endAt = Math.max(s.endAt || 0, Date.now() + 10000); // time to read the result
     p.on = true; p.left = 0; p.hold = 0; p.cid = ++this.cid; p.mic = false; p.cam = false;
     if (s.host < 0 || !this.isLive(s.host)) s.host = i;
     this.update();
@@ -226,7 +227,7 @@ export class Room {
       s.mult = 1;
     } else if (s.opts.tie === 'double') s.mult = Math.min(4, s.mult * 2);
     r.match = t.won;
-    s.result = r; s.phase = 'handEnd'; s.turn = -1; s.trick = [];
+    s.result = r; s.phase = 'handEnd'; s.endAt = Date.now() + (t.won >= 0 ? 45000 : 25000); s.turn = -1; s.trick = [];
     s.seats.forEach(p => { p.ready = false; });
     this.update();
   }
@@ -250,7 +251,11 @@ export class Room {
     const go = (ms, f) => { this.timer = setTimeout(f, ms * this.k); this.timer.unref?.(); };
     const quick = s.opts.speed === 'fast' ? 0.55 : 1;
     if (s.phase === 'deal') return go(2700, () => { s.phase = 'play'; this.update(); });
-    if (s.phase === 'handEnd') return go(s.result.match >= 0 ? 60000 : 30000, () => this.newHand());
+    if (s.phase === 'handEnd') { // one fixed deadline, and never wait for someone who has left
+      const here = [0, 1, 2, 3].filter(k => this.isLive(k)), all = here.every(k => s.seats[k].ready);
+      const wait = all ? 600 : Math.max(1000, (s.endAt || 0) - Date.now());
+      s.deadline = all ? 0 : wait; return go(wait, () => { if (s.phase === 'handEnd') this.newHand(); });
+    }
     // Bots spot a renúncia only when it has been proven in the open.
     if (s.opts.renuncia) {
       const by = [0, 1, 2, 3].find(k => s.seats[k].bot && s.proven.some(q => teamOf(q) !== teamOf(k)));
