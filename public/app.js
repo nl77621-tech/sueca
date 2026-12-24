@@ -139,7 +139,7 @@ function lobby() {
       ${optRow(t('renuncia'), t('renunciaS'), seg('renuncia', o.renuncia, [[false, t('off')], [true, t('yes')]], dis))}
       ${optRow(t('tie'), t('tieS'), seg('tie', o.tie, [['none', t('tnone')], ['double', t('tdouble')]], dis))}
     </div>
-    ${host ? `<button class="btn main go" data-a="start">${t(empties && !S.solo ? 'startBots' : 'start')}</button>` : `<p class="note">${t('waitHost', { n: esc(S.seats[S.host]?.name) })}</p>`}</div>`;
+    ${host ? `<button class="btn main startbtn" data-a="start">${t(empties && !S.solo ? 'startBots' : 'start')}</button>` : `<p class="note">${t('waitHost', { n: esc(S.seats[S.host]?.name) })}</p>`}</div>`;
   $('#lobby').scrollTop = keep;
 }
 async function share() {
