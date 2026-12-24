@@ -3,7 +3,8 @@ import { suitOf, rankOf, teamOf, SUITS, ptsOf } from '/shared/engine.js';
 import { cardSVG, backSVG, suitSVG, avatarSVG, tileURL, defs, setLetters, setDeck, cardName } from './cards.js';
 import { tallySVG } from './tally.js';
 import { play as snd, buzz, unlock, setSound, audio } from './sound.js';
-import { t, SAY, setLang, lang } from './i18n.js';
+import { t, list, SAY, setLang, lang } from './i18n.js';
+import { gesture, TRAY } from './signals.js';
 import * as rtc from './rtc.js';
 
 const $ = s => document.querySelector(s);
@@ -25,12 +26,13 @@ const ICON = {
   share: '<path d="M12 15V4M8 7.5 12 3.5l4 4M6 11H5v9h14v-9h-1"/>',
   chat: '<path d="M4 5h16v11h-9l-5 4v-4H4z"/>', mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/>',
   cam: '<rect x="3" y="6" width="12" height="12" rx="2"/><path d="m15 11 6-3.5v9L15 13"/>',
-  micoff: '<path d="M9 9v2a3 3 0 0 0 4.5 2.6M15 10V6a3 3 0 0 0-5.7-1.3M5.5 11.5a6.5 6.5 0 0 0 10 5.5M18.5 11.5c0 1-.2 2-.6 2.800M12 18v3M4 3l16 18"/>', camoff: '<path d="M7 6h6a2 2 0 0 1 2 2v3l6-3.5v9l-4-2.300M15 15v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8c0-.8.4-1.4 1-1.7M3 3l18 18"/>', bulb: '<path d="M9 17h6M10 20.5h4M8.5 14.5A6 6 0 1 1 15.5 14.5L15 17H9z"/>', flag: '<path d="M6 21V4h12l-3 4 3 4H6"/>',
+  micoff: '<path d="M9 9v2a3 3 0 0 0 4.5 2.6M15 10V6a3 3 0 0 0-5.7-1.3M5.5 11.5a6.5 6.5 0 0 0 10 5.5M18.5 11.5c0 1-.2 2-.6 2.800M12 18v3M4 3l16 18"/>', camoff: '<path d="M7 6h6a2 2 0 0 1 2 2v3l6-3.5v9l-4-2.300M15 15v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8c0-.8.4-1.4 1-1.7M3 3l18 18"/>', bulb: '<path d="M9 17h6M10 20.5h4M8.5 14.5A6 6 0 1 1 15.5 14.5L15 17H9z"/>', hand: '<path d="M8 13V6.5a1.6 1.6 0 0 1 3.2 0V11M11.2 10.5V4.6a1.6 1.6 0 0 1 3.2 0v6M14.4 11V6.2a1.6 1.6 0 0 1 3.2 0V14c0 4-2.4 6.5-6 6.5-3 0-4.4-1.4-5.9-4.2L4 13.2c-.6-1.2 1-2.3 2-1.3L8 14"/>', flag: '<path d="M6 21V4h12l-3 4 3 4H6"/>',
 };
 const icon = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[k]}</svg>`;
 
 let S = null;            // latest table state from the server (or the local solo room)
 let ws = null, solo = null, session = store.get('session', null), wantOpen = false, tries = 0;
+const linkSeat = /[?&]s=([0-3])\b/.test(location.search) ? +RegExp.$1 : undefined;
 const linkCode = (location.pathname.match(/^\/t\/([A-Za-z]{5})/) || [])[1]?.toUpperCase();
 const lostPointer = matchMedia('(prefers-reduced-motion:reduce)');
 
@@ -84,6 +86,8 @@ function onMsg(m) {
   if (m.t === 'state') return onState(m);
   if (m.t === 'say') return bubble(m.seat, SAY[m.p][0]);
   if (m.t === 'rtc') return rtc.signal(m.from, m.cid, m.d);
+  if (m.t === 'sig') return showSignal(m.seat, m.g);
+  if (m.t === 'inviting') return S?.seats[m.seat] && toast(t('inviting', { n: S.seats[m.seat].name }));
   if (m.t === 'ice') return rtc.gotIce(m.ice);
   if (m.t === 'hint') { const c = els.get(m.c); if (c) { c.el.classList.add('hint'); setTimeout(() => c.el.classList.remove('hint'), 2600); } return; }
   if (m.t === 'err') { endSession(); home(); toast(t(m.e)); }
@@ -120,7 +124,7 @@ function home() {
 }
 const named = () => { me.name = $('#nm').value.trim().slice(0, 14); saveMe(); if (!me.name) { toast(t('needName')); $('#nm').focus(); return false; } return true; };
 const hello = x => ({ name: me.name, av: me.av, token: me.token, ...x });
-function joinCode(c) { if (!named()) return; session = null; connect(hello({ t: 'join', code: c })); }
+function joinCode(c) { if (!named()) return; session = null; connect(hello({ t: 'join', code: c, seat: c === linkCode ? linkSeat : undefined })); }
 
 /* ---------- lobby ---------- */
 function lobby() {
@@ -138,6 +142,7 @@ function lobby() {
       ${optRow(t('level'), '', seg('level', o.level, [['easy', t('easy')], ['normal', t('normal')], ['hard', t('hard')]], dis))}
       ${optRow(t('speed'), '', seg('speed', o.speed, [['normal', t('slow')], ['fast', t('fast')]], dis))}
       ${S.solo ? '' : optRow(t('clock'), '', seg('clock', o.clock, [[0, t('off')], [30, '30 s'], [60, '60 s']], dis))}
+      ${optRow(t('signals'), t('signalsS'), seg('signals', o.signals, [['off', t('sOff')], ['partner', t('sPartner')], ['open', t('sOpen')]], dis))}
       ${optRow(t('count'), t('countS'), seg('count', o.count, [[false, t('off')], [true, t('yes')]], dis))}
       ${optRow(t('renuncia'), t('renunciaS'), seg('renuncia', o.renuncia, [[false, t('off')], [true, t('yes')]], dis))}
       ${optRow(t('tie'), t('tieS'), seg('tie', o.tie, [['none', t('tnone')], ['double', t('tdouble')]], dis))}
@@ -146,8 +151,9 @@ function lobby() {
   $('#lobby').scrollTop = keep;
   if (!S.solo) S.seats.forEach((p, i) => { const f = $(`#lobby [data-face="${i}"]`); if (p && f) attach(i, p, f); });
 }
-async function share() {
-  const url = `${location.origin}/t/${S.code}`;
+async function share(seat) {
+  const url = `${location.origin}/t/${S.code}${Number.isInteger(seat) ? `?s=${seat}` : ''}`;
+  if (S.phase !== 'lobby') send({ t: 'hold' }); // the table waits while you are in another app
   try { if (navigator.share) return await navigator.share({ title: 'Sueca', text: t('shareText'), url }); } catch (e) { if (e.name === 'AbortError') return; }
   try { await navigator.clipboard.writeText(url); toast(t('copied')); } catch { toast(url); }
 }
@@ -173,9 +179,10 @@ function measure() {
   const tb = $('#table').style, tT = land ? bar + 26 : bar + 44, tB = handY - h / 2 - (land ? -30 : 88);
   tb.left = (land ? W * .1 : 26) + sl + 'px'; tb.right = (land ? W * .1 : 26) + sr + 'px'; tb.top = tT + 'px'; tb.height = tB - tT + 'px'; b.style.setProperty('--cy', cy + 'px'); b.style.setProperty('--iw', Math.min(W, tB - tT) * .36 + 'px');
   b.classList.toggle('land', land); b.style.setProperty('--cw', w + 'px');
+  $('#sig').style.bottom = (land ? sb + 10 : H - handY + h / 2 + 70) + 'px'; $('#sig').style.right = land ? sr + 112 + 'px' : '';
   document.documentElement.style.setProperty('--tb', H - handY + h / 2 + dock + 24 + 'px');
   const d = $('#dock').style;
-  if (land) { d.left = sl + 14 + 'px'; d.width = Math.max(120, W * .17) + 'px'; d.top = H - sb - 62 + 'px'; $('#tools').style.cssText = `position:fixed;right:${sr + 10}px;bottom:${sb + 10}px;flex-direction:column`; }
+  if (land) { d.left = sl + 14 + 'px'; d.width = Math.max(120, W * .17) + 'px'; d.top = H - sb - 62 + 'px'; $('#tools').style.cssText = `position:fixed;right:${sr + 10}px;bottom:${sb + 10}px;display:grid;grid-template-columns:auto auto`; }
   else { d.left = 84 + sl + 'px'; d.width = W - 96 - sl - sr + 'px'; d.top = handY - h / 2 - 64 + 'px'; $('#tools').style.cssText = ''; }
 }
 const wob = (c, k) => (((c * 37 + k * 17) % 13) - 6) / 6; // small, repeatable untidiness
@@ -207,7 +214,7 @@ function make(c, at, down) {
   el.innerHTML = `<div class="in"><div class="f">${cardSVG(c)}</div><div class="b">${backSVG()}</div></div>`;
   const o = { el, loc: at.loc || '' }; put(o, at); $('#cards').append(el); els.set(c, o); void el.offsetWidth; return o;
 }
-function clearTable() { els.forEach(o => o.el.remove()); els.clear(); $('#marks').innerHTML = ''; $('#cards').innerHTML = ''; clearTimeout(overT); $('#over').hidden = true; $('#over').innerHTML = ''; order = []; lifted = pending = -1; drag = null; handSeen = 0; }
+function clearTable() { sigs.clear(); els.forEach(o => o.el.remove()); els.clear(); $('#marks').innerHTML = ''; $('#cards').innerHTML = ''; clearTimeout(overT); $('#over').hidden = true; $('#over').innerHTML = ''; order = []; lifted = pending = -1; drag = null; handSeen = 0; }
 
 function onState(n) {
   const p = S; S = n;
@@ -221,6 +228,7 @@ function onState(n) {
     });
   }
   if (!p) wake();
+  if (p && p.phase !== 'lobby' && S.phase !== 'lobby' && p.opts.signals !== S.opts.signals && (p.opts.signals === 'off' || S.opts.signals === 'off')) toast(t(S.opts.signals === 'off' ? 'sigOff' : 'sigOn'));
   if (S.phase === 'lobby') return lobby();
   const fresh = $('#game').hidden; if (fresh) { show('game'); measure(); }
   render(p && p.phase !== 'lobby' ? p : null);
@@ -307,7 +315,7 @@ function drawBar() {
 }
 function seatHTML(p, i) {
   const act = S.turn === i && S.phase === 'play';
-  return `<div class="face" data-face="${i}">${avatarSVG(p.av, p.name)}${i === S.dealer ? '<div class="deal">D</div>' : ''}${p.mic ? `<div class="mute">${icon('mic')}</div>` : !p.bot && !S.solo ? `<div class="mute no">${icon('micoff')}</div>` : ''}</div><div class="nm">${esc(p.name)}</div><div class="n">${'<i></i>'.repeat(p.n)}</div>`;
+  return `<div class="face" data-face="${i}">${avatarSVG(p.av, p.name)}${i === S.dealer ? '<div class="deal">D</div>' : ''}${p.mic ? `<div class="mute">${icon('mic')}</div>` : !p.bot && !S.solo ? `<div class="mute no">${icon('micoff')}</div>` : p.bot && !S.solo ? `<div class="mute add">${icon('plus')}</div>` : ''}</div><div class="nm">${esc(p.name)}</div><div class="n">${'<i></i>'.repeat(p.n)}</div>`;
 }
 const vids = new Map();
 function drawSeats() {
@@ -317,7 +325,7 @@ function drawSeats() {
     if (!e) { e = document.createElement('div'); e.dataset.s = i; box.append(e); }
     const html = seatHTML(p, i); if (e.h !== html) { e.innerHTML = e.h = html; }
     const st = i === S.you ? rtc.media.local : rtc.media.streams.get(i), cam = p.cam && st?.getVideoTracks().length;
-    e.className = `seat r${r} k${r & 1}${e.classList.contains('big') && cam ? ' big' : ''}${S.turn === i && S.phase === 'play' ? ' act' : ''}${p.on ? '' : ' off'}${cam ? ' cam' : ''}`;
+    e.className = `seat r${r} k${r & 1}${e.classList.contains('big') && cam ? ' big' : ''}${S.turn === i && S.phase === 'play' ? ' act' : ''}${p.on ? '' : ' off'}${p.bot && !S.solo ? ' bot' : ''}${cam ? ' cam' : ''}`;
     e.style.left = G.seat[r].x + 'px'; e.style.top = G.seat[r].y + 'px';
     attach(i, p, e.firstChild);
   });
@@ -356,7 +364,8 @@ function drawDock() {
   st.innerHTML = `<div class="ln"><span>${m}</span><i id="clk"></i></div><small>${sub}${S.mult > 1 ? `. ${t('double')}` : ''}</small>`;
   if (S.left && S.phase === 'play') { const end = Date.now() + S.left; const f = () => { const s = Math.ceil((end - Date.now()) / 1000), k = $('#clk'); if (k) k.textContent = s <= 15 && s >= 0 ? ` ${s}` : ''; }; f(); countT = setInterval(f, 500); }
   const b = (a2, ic, l, on) => `<button class="round ${on ? 'on' : ''}" data-a="${a2}" aria-label="${l}">${icon(ic)}</button>`;
-  const h = (S.solo ? b('hint', 'bulb', t('hint')) : b('mic', rtc.media.mic ? 'mic' : 'micoff', t('mic'), rtc.media.mic) + b('cam', rtc.media.cam ? 'cam' : 'camoff', t('cam'), rtc.media.cam) + b('say', 'chat', t('say')));
+  const h = (S.opts.signals !== 'off' ? b('sig', 'hand', t('signals'), !$('#sig').hidden) : '') + (S.solo ? b('hint', 'bulb', t('hint')) : b('mic', rtc.media.mic ? 'mic' : 'micoff', t('mic'), rtc.media.mic) + b('cam', rtc.media.cam ? 'cam' : 'camoff', t('cam'), rtc.media.cam) + b('say', 'chat', t('say')));
+  if (S.opts.signals === 'off') $('#sig').hidden = true;
   const tl = $('#tools'); if (tl.h !== h) tl.innerHTML = tl.h = h;
 }
 function bubble(i, txt) {
@@ -364,6 +373,25 @@ function bubble(i, txt) {
   const r = rel(i), p = G.seat[r], e = document.createElement('div'); e.className = 'bubble'; e.textContent = txt;
   e.style.left = p.x + [-26, 26, 0, -26][r] + 'px'; e.style.top = p.y + [-88, 48, 48, 48][r] + 'px'; e.style.setProperty('--tx', ['0', '-100%', '-50%', '0'][r]);
   $('#marks').append(e); $('#marks').style.zIndex = 30; setTimeout(() => e.remove(), 2600);
+}
+/* ---------- hand signals ---------- */
+const sigs = new Map(); // seat -> the signal currently showing there
+function showSignal(i, g) {
+  if (!S || S.phase === 'lobby') return;
+  const mine = i === S.you, r = rel(i), told = mine || r === 2, p = G.seat[r]; let o = sigs.get(i);
+  const pairs = o && o.list.length === 1 && o.list[0] < 9 && g < 9 && (o.list[0] < 4) !== (g < 4); // a suit and a card go together
+  if (o) clearTimeout(o.end);
+  if (!pairs) { o?.el.remove(); o = { el: document.createElement('div'), list: [] }; sigs.set(i, o); $('#marks').append(o.el); }
+  o.list.push(g); o.list.sort((a, b) => (b < 4) - (a < 4));
+  // The other team sees the gesture, not what it means.
+  o.el.className = `sigb r${r}${mine ? ' mine' : ''}`;
+  o.el.innerHTML = o.list.map(x => `<div>${gesture(x, true)}${told ? `<span>${list('sg')[x]}</span>` : ''}</div>`).join('');
+  o.el.style.left = p.x + 'px'; o.el.style.top = (mine && !$('#sig').hidden ? $('#sig').offsetTop - 8 : p.y + [-34, -30, 34, -30][r]) + 'px'; $('#marks').style.zIndex = 30;
+  snd({ 9: 'knock2', 4: 'tap2', 5: 'tap1' }[g] || 'sign'); if (!mine) buzz(g === 9 ? [30, 60, 30] : 18);
+  o.end = setTimeout(() => { o.el.remove(); if (sigs.get(i) === o) sigs.delete(i); }, mine ? 1900 : 3800);
+}
+function drawTray() {
+  $('#sig').innerHTML = TRAY.map(g => `<button data-a="sigIt" data-i="${g}" aria-label="${list('sgd')[g]}">${gesture(g)}<span>${list('sg')[g]}</span></button>`).join('');
 }
 function plus(seat, n) { const p = G.seat[rel(seat)], e = document.createElement('div'); e.className = 'plus'; e.textContent = '+' + n; const r = rel(seat); e.style.left = p.x + [0, -8, 0, 8][r] + 'px'; e.style.top = p.y - (r === 2 ? -58 : 58) + 'px'; $('#marks').style.zIndex = 30; $('#marks').append(e); setTimeout(() => e.remove(), 1300); }
 
@@ -460,8 +488,8 @@ function tap(c) {
 }
 addEventListener('pointerup', drop); addEventListener('pointercancel', drop);
 $('#cards').addEventListener('keydown', e => { const el = e.target.closest('.card.mine'); if (el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); tap(+el.dataset.c); } });
-$('#seats').addEventListener('click', e => { const s = e.target.closest('.seat.cam'); if (!s) return; const was = s.classList.contains('big'); $('#seats').querySelectorAll('.big').forEach(x => x.classList.remove('big')); s.classList.toggle('big', !was); });
-$('#felt').addEventListener('pointerdown', () => { if (S && lifted >= 0) { lifted = -1; layHand(); } });
+$('#seats').addEventListener('click', e => { const bot = e.target.closest('.seat.bot'); if (bot) return inviteSheet(+bot.dataset.s); const s = e.target.closest('.seat.cam'); if (!s) return; const was = s.classList.contains('big'); $('#seats').querySelectorAll('.big').forEach(x => x.classList.remove('big')); s.classList.toggle('big', !was); });
+$('#felt').addEventListener('pointerdown', () => { if (!$('#sig').hidden) { $('#sig').hidden = true; drawDock(); } if (S && lifted >= 0) { lifted = -1; layHand(); } });
 
 /* ---------- sheets ---------- */
 let installEvt = null; addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
@@ -477,10 +505,27 @@ function settingsSheet() {
     ${optRow(t('lang'), '', seg('me.lang', me.lang, [['en', 'English'], ['pt', 'Português']]))}</div>
     ${standalone() || !(ios || and || installEvt) ? '' : `<h3>${t('install')}</h3>${installEvt ? `<button class="btn" data-a="install">${t('installBtn')}</button>` : `<p>${t(ios ? 'installIOS' : 'installAnd')}</p>`}`}
     <div class="stack" style="margin-top:18px">
-    ${inGame ? `<button class="btn" data-a="last">${t('last')}</button>${S.solo ? '' : `<button class="btn" data-a="share">${t('share')} (${S.code})</button>`}<button class="btn" data-a="rules">${t('rules')}</button><button class="btn warn" data-a="askLeave">${t('leave')}</button>` : ''}
+    ${inGame ? `<button class="btn" data-a="last">${t('last')}</button>${S.solo ? '' : `<button class="btn" data-a="inviteAny">${t('invite')}</button>`}${S.you === S.host ? `<button class="btn" data-a="options">${t('tableOpts')}</button>` : ''}<button class="btn" data-a="rules">${t('rules')}</button><button class="btn warn" data-a="askLeave">${t('leave')}</button>` : ''}
     <button class="btn main" data-a="close">${t('done')}</button></div>`);
 }
-const rulesSheet = () => openSheet(`<h2>${t('rules')}</h2><h3>${t('r1h')}</h3><p>${t('r1')}</p><h3>${t('r2h')}</h3><div class="order">${[9, 8, 7, 6, 5].map(r => `<div>${cardSVG(10 + r)}${ptsOf(r)}</div>`).join('')}</div><p>${t('r2')}</p><h3>${t('r3h')}</h3><p>${t('r3')}</p><h3>${t('r4h')}</h3><p>${t('r4')}</p><h3>${t('r5h')}</h3><p>${t('r5')}</p><button class="btn main" data-a="close" style="margin-top:14px">${t('done')}</button>`);
+function inviteSheet(seat) {
+  if (!S || S.solo) return;
+  const bots = S.seats.map((p, i) => p.bot ? i : -1).filter(i => i >= 0);
+  if (!bots.length) return toast(t('inviteFull'));
+  if (bots.length === 1) seat = bots[0];
+  const one = bots.includes(seat);
+  openSheet(`<h2>${one ? t('inviteQ', { n: esc(S.seats[seat].name) }) : t('inviteAny')}</h2><p>${t('inviteS')}</p><button class="btn main" data-a="sendInvite" ${one ? `data-i="${seat}"` : ''} style="margin:16px 0 20px">${icon('share')}${t('sendInvite')}</button><p>${t('orCode')}</p><div class="invite"><b>${S.code}</b><img src="/qr/${S.code}.svg${one ? `?s=${seat}` : ''}" alt="QR"></div><button class="btn" data-a="close">${t('close')}</button>`);
+}
+function optionsSheet() {
+  const o = S.opts;
+  openSheet(`<h2>${t('tableOpts')}</h2><div class="opts">
+    ${optRow(t('signals'), t('signalsWho'), '')}${seg('signals', o.signals, [['off', t('sOff')], ['partner', t('sPartner')], ['open', t('sOpen')]])}
+    ${optRow(t('level'), '', seg('level', o.level, [['easy', t('easy')], ['normal', t('normal')], ['hard', t('hard')]]))}
+    ${optRow(t('speed'), '', seg('speed', o.speed, [['normal', t('slow')], ['fast', t('fast')]]))}
+    ${S.solo ? '' : optRow(t('clock'), '', seg('clock', o.clock, [[0, t('off')], [30, '30 s'], [60, '60 s']]))}
+    ${optRow(t('count'), t('countS'), seg('count', o.count, [[false, t('off')], [true, t('yes')]]))}</div><p>${t('tableOptsS')}</p><button class="btn main" data-a="close" style="margin-top:12px">${t('done')}</button>`);
+}
+const rulesSheet = () => openSheet(`<h2>${t('rules')}</h2><h3>${t('r1h')}</h3><p>${t('r1')}</p><h3>${t('r2h')}</h3><div class="order">${[9, 8, 7, 6, 5].map(r => `<div>${cardSVG(10 + r)}${ptsOf(r)}</div>`).join('')}</div><p>${t('r2')}</p><h3>${t('r3h')}</h3><p>${t('r3')}</p><h3>${t('r4h')}</h3><p>${t('r4')}</p><h3>${t('r5h')}</h3><p>${t('r5')}</p><h3>${t('r6h')}</h3><p>${t('r6')}</p><div class="siglist">${TRAY.map(g => `<div>${gesture(g)}<span>${list('sgd')[g]}</span></div>`).join('')}</div><button class="btn main" data-a="close" style="margin-top:14px">${t('done')}</button>`);
 
 const ACT = {
   lang() { me.lang = me.lang === 'pt' ? 'en' : 'pt'; saveMe(); setLang(me.lang); if (!$('#nm').value !== !me.name) me.name = $('#nm').value.trim(); home(); },
@@ -490,7 +535,11 @@ const ACT = {
   solo() { me.name = $('#nm').value.trim().slice(0, 14); saveMe(); startSolo(store.get('solo', null)); },
   join() { const c = $('#cd').value.toUpperCase().replace(/[^A-Z]/g, ''); if (c.length !== 5) { toast(t('needCode')); $('#cd').focus(); return; } joinCode(c); },
   sit() { joinCode(linkCode); }, skip() { home.skip = true; history.replaceState(null, '', '/'); home(); },
-  share, start() { send({ t: 'start' }); },
+  share() { share(); }, inviteAny() { inviteSheet(-1); }, options: optionsSheet,
+  async sendInvite(b) { await share(b.dataset.i === undefined ? undefined : +b.dataset.i); closeSheet(); },
+  sig() { const x = $('#sig'); x.hidden = !x.hidden; if (!x.hidden) drawTray(); drawDock(); },
+  sigIt(b) { send({ t: 'sig', g: +b.dataset.i }); b.classList.remove('hit'); void b.offsetWidth; b.classList.add('hit'); },
+  start() { send({ t: 'start' }); },
   sitAt(b) { const i = +b.dataset.i; if (i !== S.you && (!S.seats[i] || S.you === S.host)) send({ t: 'sit', seat: i }); },
   askLeave() { openSheet(`<h2>${t('leaveQ')}</h2>${S?.phase !== 'lobby' && !S?.solo ? `<p>${t('leaveS')}</p>` : ''}<div class="stack" style="margin-top:14px"><button class="btn warn" data-a="leaveNow">${t('leave')}</button><button class="btn main" data-a="close">${t('stay')}</button></div>`); },
   leaveNow: leave, ready(b) { b.disabled = true; send({ t: 'ready' }); }, hint() { send({ t: 'hint' }); },
@@ -509,7 +558,7 @@ addEventListener('click', e => {
   const b = e.target.closest('[data-a],[data-seg]'); if (!b || b.disabled) return;
   if (b.dataset.seg) {
     const k = b.dataset.seg, v = JSON.parse(b.dataset.v);
-    if (!k.startsWith('me.')) return send({ t: 'opts', opts: { [k]: v } });
+    if (!k.startsWith('me.')) { b.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); return send({ t: 'opts', opts: { [k]: v } }); }
     me[k.slice(3)] = v; saveMe(); setLang(me.lang); setSound(me.sound); setLetters(me.letters); applyLook(); settingsSheet();
     if (S && S.phase !== 'lobby') { show('game'); measure(); els.forEach(o => { o.el.querySelector('.b').innerHTML = backSVG(); }); $('#seats').innerHTML = ''; els.forEach((o, c) => { o.el.querySelector('.f').innerHTML = cardSVG(c); }); $('#tools').h = ''; render(S); } else if (S) lobby(); else { const n = $('#nm').value; home(); $('#nm').value = n; }
     return;

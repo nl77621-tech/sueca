@@ -88,3 +88,47 @@ test('survives a save and restore', () => {
   const { r } = table(); const q = Room.restore(JSON.parse(JSON.stringify(r)), {});
   assert.equal(q.join({ token: 't0' }), 0); assert.deepEqual(q.s.hands, r.s.hands); clearTimeout(q.timer);
 });
+
+const spy = (opts, n) => { const { r, sent } = table(opts, n); r.s.phase = 'play'; sent.length = 0; return { r, s: r.s, sent, sigs: () => sent.filter(x => x[1].t === 'sig').map(x => x[0]).sort() }; };
+test('signals: off sends nothing, partner stays private, open reaches everyone', () => {
+  const people = r => [0, 1, 2, 3].filter(i => r.isLive(i));
+  let x = spy({}, 4); x.r.handle(0, { t: 'sig', g: 5 }); assert.deepEqual(x.sigs(), []);
+  x = spy({ signals: 'partner' }, 4); x.r.handle(0, { t: 'sig', g: 5 }); assert.deepEqual(x.sigs(), [0, 2]);
+  x = spy({ signals: 'open' }, 4); x.r.handle(0, { t: 'sig', g: 5 }); assert.deepEqual(x.sigs(), people(x.r));
+  x = spy({ signals: 'partner' }, 4); for (const g of [-1, 12, 1.5, '3', null]) x.r.handle(0, { t: 'sig', g }); assert.deepEqual(x.sigs(), []);
+  for (const i of [1, 3]) assert.ok(!/wish|known/.test(JSON.stringify(x.r.snapshot(i))));
+});
+test('a bot partner acts on signals', () => {
+  const { r, s } = spy({ signals: 'partner' }, 1);
+  s.hands[2] = [C('H', '3'), C('C', '4'), C('D', '5')]; s.trump = 0; s.trick = []; s.turn = 2;
+  r.signal(0, 2); assert.equal(E.suitOf(E.botPick(r.view(2), 'hard')), 3); // looking up: clubs
+  s.wish[0] = null; s.trick = [C('H', 'A'), C('H', '2')]; s.hands[2] = [C('H', '3'), C('H', 'K')];
+  r.s.seats[0].sigs = []; r.signal(0, 9); assert.equal(E.botPick(r.view(2), 'hard'), C('H', 'K')); // knock: fill it
+  r.s.seats[0].sigs = []; r.signal(0, 0); r.s.seats[0].sigs = []; r.signal(0, 5); assert.ok(s.known[0].includes(C('H', '7')));
+});
+test('a bot signals the 7 after the ace of that suit', () => {
+  const { r, s, sent } = spy({ signals: 'partner' }, 1);
+  s.turn = s.leader = 0; s.hands[0] = [C('D', 'A')]; s.hands[2] = [C('D', '7')]; r.play(0, C('D', 'A'));
+  assert.deepEqual(sent.filter(x => x[1].t === 'sig').map(x => [x[1].seat, x[1].g]), [[2, 5]]);
+});
+test('a guest takes the exact bot chair they were invited to, cards and all', () => {
+  const { r, s } = spy({}, 2); const cards = s.hands[3].slice();
+  assert.equal(r.join({ name: 'Rui', token: 'g1', seat: 3 }), 3); assert.deepEqual(r.snapshot(3).hand, cards);
+  assert.equal(r.join({ name: 'Ana', token: 'g2', seat: 0 }), 1); // that chair is a person's: next bot chair instead
+  assert.equal(r.join({ name: 'Zed', token: 'g3', seat: 1 }), -1);
+});
+test('the host can turn signals on mid-game but not change the renúncia rule', () => {
+  const { r, s } = spy({}, 2); r.handle(s.host, { t: 'opts', opts: { signals: 'open', renuncia: true } });
+  assert.equal(s.opts.signals, 'open'); assert.equal(s.opts.renuncia, false);
+});
+
+test('the table waits while someone is away sending an invite', () => {
+  const r = new Room({ code: 'T' }); r.join({ name: 'A', token: 'a' }); r.join({ name: 'B', token: 'b' }); r.handle(0, { t: 'start' });
+  const s = r.s; s.phase = 'play'; s.turn = 0; const real = globalThis.setTimeout; let ms = 0;
+  globalThis.setTimeout = (f, n) => { ms = n; return real(() => {}, 0); };
+  try {
+    r.drop(0); assert.ok(ms <= 20000); r.join({ token: 'a' });
+    r.handle(0, { t: 'hold' }); r.drop(0); assert.ok(ms > 90000);
+    r.join({ token: 'a' }); r.drop(0); assert.ok(ms <= 20000); // back again: normal patience
+  } finally { globalThis.setTimeout = real; clearTimeout(r.timer); }
+});

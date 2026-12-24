@@ -198,3 +198,36 @@ dialog::backdrop{background:#061443a8}
 #status .ln{display:flex;gap:8px}#status .ln span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#clk{font-style:normal;color:var(--ochre)}
 #status small{white-space:nowrap}
 body:not([data-at=game]) #toast{bottom:auto;top:calc(14px + env(safe-area-inset-top))}
+
+/* bots can be swapped for a friend: tap one */
+.seat.bot{pointer-events:auto;cursor:pointer}
+.seat .mute.add{background:var(--ochre);color:var(--ink)}
+.invite{display:flex;align-items:center;justify-content:space-between;background:#0E24681a;border-radius:16px;padding:14px 18px;margin:8px 0 16px}
+.invite b{font:800 34px/1 Sora,sans-serif;letter-spacing:.06em;-webkit-user-select:text;user-select:text}.invite img{width:104px;height:104px;border-radius:10px}
+/* hand signals */
+#sig{position:absolute;z-index:26;left:8px;right:8px;display:grid;grid-template-columns:repeat(6,1fr);gap:5px;padding:8px 6px;border-radius:20px;background:#0E2468f2;box-shadow:0 10px 30px #0009}
+#sig button{display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 0 5px;border-radius:12px;min-width:0;min-height:62px;color:#fff}
+#sig button span{font-weight:650;font-size:12px;line-height:1.2;white-space:nowrap}
+#sig .gest{width:40px;height:42px}
+#sig button:active{background:#ffffff26}#sig .hit{animation:hit .5s}@keyframes hit{0%{background:var(--ochre)}}
+.sigb{position:absolute;z-index:31;display:flex;gap:4px;background:var(--slip);color:var(--ink);border-radius:18px;padding:8px 10px 6px;box-shadow:0 8px 24px #000a;transform:translate(-50%,0);animation:pop .22s cubic-bezier(.2,1.6,.4,1)}
+.sigb.r0{transform:translate(-30px,-100%)}.sigb.r1{transform:translate(-100%,0);margin-left:-32px}.sigb.r3{transform:none;margin-left:32px}
+.sigb div{display:flex;flex-direction:column;align-items:center;min-width:62px}.sigb .gest{width:62px;height:65px}.sigb.mine .gest{width:42px;height:44px}
+.sigb span{font-weight:750;font-size:15px;line-height:1.2}
+.siglist{display:grid;gap:8px;margin:12px 0}.siglist div{display:flex;align-items:center;gap:14px;font-size:15px}.siglist .gest{width:44px;height:46px;flex:none}
+.gest{display:block;overflow:visible}.gest g{transform-box:fill-box;transform-origin:center}
+.g-wink{opacity:0}
+.live .g-mouth{animation:gm .5s infinite alternate}@keyframes gm{from{transform:scale(1.5,.55)}to{transform:scale(.7,1.3)}}
+.live .g-wink{animation:gw .9s infinite}.live .g-lid{animation:gl .9s infinite}@keyframes gw{0%,45%{opacity:1}50%,100%{opacity:0}}@keyframes gl{0%,45%{opacity:0}50%,100%{opacity:1}}
+.live .g-up{animation:gu 1s infinite}@keyframes gu{0%,25%{transform:translateY(2.4px)}45%,100%{transform:none}}
+.live .g-side{animation:gs 1s infinite}@keyframes gs{0%,25%{transform:translateX(-2.2px)}45%,100%{transform:none}}
+.live .g-tap{animation:gt .42s infinite}@keyframes gt{0%,100%{transform:none}50%{transform:translateY(-6px)}}
+.live .g-knock{animation:gk .36s infinite}@keyframes gk{0%,100%{transform:none}50%{transform:translateY(-8px)}}.live .g-hit{animation:gh .36s infinite}@keyframes gh{0%{opacity:1}50%{opacity:0}}
+.live .g-poke{animation:gp .5s infinite alternate}@keyframes gp{from{transform:translate(2px,3px)}}
+.live .g-slide{animation:gd .9s infinite}@keyframes gd{0%{transform:translateX(-9px)}70%,100%{transform:translateX(7px)}}
+.live .g-low{animation:go .9s infinite}@keyframes go{0%{transform:translateY(-6px)}70%,100%{transform:translateY(7px)}}
+.opts>.seg{width:100%;margin-top:-6px}.opts>.seg button{flex:1}
+@media(max-width:420px){#tools{gap:6px}#tools .round{width:43px;height:43px}}
+@media(orientation:landscape) and (max-height:560px){#sig{left:auto;width:min(480px,62vw)}#sig button{min-height:52px}#sig .gest{width:32px;height:34px}#tools .round{width:42px;height:42px}}
+#game:has(#sig:not([hidden]))~#toast{bottom:auto!important;top:calc(78px + env(safe-area-inset-top))}
+@media(max-width:379px) and (orientation:portrait){#tools{gap:4px}#tools .round{width:41px;height:41px}#game #dock{gap:6px}#game #status small{font-size:12px;letter-spacing:-.02em}}

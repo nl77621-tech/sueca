@@ -3,12 +3,16 @@ import { deal, legal, suitOf, ptsOf, teamOf, next, winnerIndex, gamesFor, botPic
 
 export const BOT_NAMES = ['Zé', 'Dona Fátima', 'Sr. Américo', 'Tia Lurdes', 'Quim', 'Graça', 'Toino', 'Avó Rosa'];
 export const PHRASES = 12;
-export const DEFAULT_OPTS = { level: 'normal', count: true, renuncia: false, tie: 'none', clock: 60, speed: 'normal' };
+// The twelve traditional signals, by index: four suits, five cards, knock, cut, nothing.
+export const SIGNALS = [{ suit: 1 }, { suit: 2 }, { suit: 3 }, { suit: 0 }, { rank: 9 }, { rank: 8 }, { rank: 7 }, { rank: 6 }, { rank: 5 }, { knock: true }, { cut: true }, { none: true }];
+export const DEFAULT_OPTS = { level: 'normal', count: true, renuncia: false, tie: 'none', clock: 60, speed: 'normal', signals: 'off' };
 const ALLOWED = {
   level: ['easy', 'normal', 'hard'], count: [true, false], renuncia: [true, false],
-  tie: ['none', 'double'], clock: [0, 30, 60], speed: ['normal', 'fast'],
+  tie: ['none', 'double'], clock: [0, 30, 60], speed: ['normal', 'fast'], signals: ['off', 'partner', 'open'],
 };
-const GRACE = 20000;
+// These can change while a game is running; the rest would be unfair to switch halfway.
+const ANYTIME = ['level', 'speed', 'clock', 'count', 'signals'];
+const GRACE = 20000, HOLD = 100000;
 const cleanName = n => String(n ?? '').replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069<>]/g, '').trim().slice(0, 14);
 const cleanAv = a => Number.isInteger(a) && a >= 0 && a < 8 ? a : 0;
 
@@ -26,18 +30,20 @@ export class Room {
   isLive(i) { const p = this.s.seats[i]; return !!(p && !p.bot && p.on); }
   anyLive() { return [0, 1, 2, 3].some(i => this.isLive(i)); }
 
-  join({ name, av, token }) {
+  join({ name, av, token, seat }) {
     const s = this.s;
     let i = s.seats.findIndex(p => p && !p.bot && p.token === token);
     if (i < 0) {
-      if (s.phase === 'lobby') i = [0, 2, 1, 3].find(k => !s.seats[k]) ?? -1; // the second to arrive sits opposite: partners
+      const w = [0, 1, 2, 3].includes(seat) ? s.seats[seat] : undefined; // the invite was for this chair
+      if (w && w.bot || w === null) i = seat;
+      if (i < 0 && s.phase === 'lobby') i = [0, 2, 1, 3].find(k => !s.seats[k]) ?? -1; // the second to arrive sits opposite: partners
       if (i < 0) i = s.seats.findIndex(p => p && p.bot);
       if (i < 0) i = s.seats.findIndex(p => p && !p.bot && !p.on && Date.now() - p.left > 120000);
       if (i < 0) return -1;
       s.seats[i] = { name: this.unique(cleanName(name) || 'Jogador', i), av: cleanAv(av), token, bot: false };
     }
     const p = s.seats[i];
-    p.on = true; p.left = 0; p.cid = ++this.cid; p.mic = false; p.cam = false;
+    p.on = true; p.left = 0; p.hold = 0; p.cid = ++this.cid; p.mic = false; p.cam = false;
     if (s.host < 0 || !this.isLive(s.host)) s.host = i;
     this.update();
     return i;
@@ -79,8 +85,8 @@ export class Room {
         return this.update();
       }
       case 'opts':
-        if (!host || s.phase !== 'lobby' || !m.opts) return;
-        for (const k in ALLOWED) if (k in m.opts && ALLOWED[k].includes(m.opts[k])) s.opts[k] = m.opts[k];
+        if (!host || !m.opts || typeof m.opts !== 'object') return;
+        for (const k in ALLOWED) if ((s.phase === 'lobby' || ANYTIME.includes(k)) && Object.hasOwn(m.opts, k) && ALLOWED[k].includes(m.opts[k])) s.opts[k] = m.opts[k];
         return this.update();
       case 'start':
         if (!host || s.phase !== 'lobby') return;
@@ -101,6 +107,12 @@ export class Room {
         me.said = Date.now();
         for (let k = 0; k < 4; k++) if (this.isLive(k)) this.send(k, { t: 'say', seat: i, p: m.p });
         return;
+      case 'sig': return this.signal(i, m.g);
+      case 'hold': // off to another app to invite someone: the table waits instead of a bot stepping in
+        if (s.phase === 'lobby' || Date.now() - (me.held || 0) < 30000 || !s.seats.some(p => p && p.bot)) return;
+        me.held = Date.now(); me.hold = Date.now() + HOLD;
+        for (let k = 0; k < 4; k++) if (k !== i && this.isLive(k)) this.send(k, { t: 'inviting', seat: i });
+        return this.update();
       case 'av': me.mic = !!m.mic; me.cam = !!m.cam; return this.update();
       case 'rtc':
         if ([0, 1, 2, 3].includes(m.to) && m.to !== i && this.isLive(m.to)) this.send(m.to, { t: 'rtc', from: i, cid: me.cid, d: m.d });
@@ -108,6 +120,34 @@ export class Room {
       case 'hint':
         if (!this.solo || s.phase !== 'play' || s.turn !== i) return;
         return this.send(i, { t: 'hint', c: botPick(this.view(i), 'hard') });
+    }
+  }
+
+  signal(i, g, asBot = false) {
+    const s = this.s, me = s.seats[i], sig = SIGNALS[g], mate = (i + 2) & 3;
+    if (!Number.isInteger(g) || !sig || !['partner', 'open'].includes(s.opts.signals) || !['deal', 'play', 'trick'].includes(s.phase)) return;
+    const now = Date.now(); me.sigs = (me.sigs || []).filter(x => now - x < 10000);
+    if (!asBot && (me.sigs.length >= 10 || now - (me.sigs.at(-1) || 0) < 250)) return;
+    me.sigs.push(now);
+    for (let k = 0; k < 4; k++) if (this.isLive(k) && (k === i || k === mate || s.opts.signals === 'open')) this.send(k, { t: 'sig', seat: i, g });
+    // A bot partner reads it too. Bots on the other side never look.
+    const w = s.wish[i] && now - s.wish[i].at < 4000 ? s.wish[i] : {};
+    Object.assign(w, sig, { at: now });
+    const lead = s.led[i];
+    if (sig.knock) w.back = lead;
+    if (w.rank !== undefined && w.rank >= 0) {
+      const suit = w.suit ?? (s.trick.length ? suitOf(s.trick[0]) : s.last ? suitOf(s.last.cards[0]) : undefined);
+      if (suit !== undefined) { const c = suit * 10 + w.rank; (s.known[i] ||= []).includes(c) || s.known[i].push(c); if (w.rank === 8) w.seven = true; }
+    }
+    s.wish[i] = w;
+  }
+  botSignals(i, c) { // what a bot tells its human partner after a card lands
+    const s = this.s; if (!this.s.opts.signals || s.opts.signals === 'off') return;
+    for (const b of [0, 1, 2, 3]) {
+      if (!s.seats[b].bot || !this.isLive((b + 2) & 3)) continue;
+      const su = suitOf(c);
+      if (c % 10 === 9 && teamOf(i) === teamOf(b) && s.hands[b].includes(su * 10 + 8)) this.signal(b, 5, true); // ace down, I hold the 7
+      else if (i === b && s.trick.length && s.trick.length < 3 && su === s.trump && c % 10 === 9) this.signal(b, 9, true); // nothing beats this: fill it
     }
   }
 
@@ -122,7 +162,7 @@ export class Room {
       phase: 'deal', handNo: s.handNo + 1, turn: next(s.dealer), leader: next(s.dealer),
       trick: [], last: null, trickNo: 0, pts: [0, 0], took: [0, 0], played: [], result: null,
       voids: [0, 1, 2, 3].map(() => [false, false, false, false]),
-      revokes: [], proven: [],
+      revokes: [], proven: [], wish: [null, null, null, null], known: [[], [], [], []], led: [null, null, null, null],
     });
     s.seats.forEach(p => { if (p) p.ready = false; });
     this.update();
@@ -138,6 +178,8 @@ export class Room {
     if (!follows) s.revokes.push({ seat: i, trick: s.trickNo, c, suit: led });
     // Playing a suit you earlier failed to follow proves a renúncia to the whole table.
     if (s.voids[i][suitOf(c)] && !s.proven.includes(i)) s.proven.push(i);
+    if (led < 0) s.led[i] = suitOf(c);
+    s.seats[i].hold = 0; s.wish[(i + 2) & 3] = null; // partner's signal has been acted on
     if (led >= 0 && suitOf(c) !== led) s.voids[i][led] = true;
     h.splice(h.indexOf(c), 1);
     s.trick.push(c); s.played.push(c);
@@ -150,7 +192,7 @@ export class Room {
       s.last = { cards: s.trick.slice(), leader: s.leader, winner: w, pts: p };
       s.phase = 'trick'; s.turn = -1;
     }
-    this.update();
+    this.update(); this.botSignals(i, c);
   }
 
   clearTrick() {
@@ -194,6 +236,7 @@ export class Room {
     return {
       seat: i, hand: s.hands[i], trick: s.trick, trump: s.trump, dealer: s.dealer,
       trumpCard: s.trumpCard, counts: s.hands.map(h => h.length), voids: s.voids, played: s.played, pts: s.pts,
+      known: s.known[(i + 2) & 3], wish: s.wish[(i + 2) & 3],
     };
   }
 
@@ -216,11 +259,13 @@ export class Room {
     if (s.phase === 'trick') return go((s.trickNo === 9 ? 2100 : 1700) * quick, () => this.clearTrick());
     const p = s.seats[s.turn], seat = s.turn;
     const auto = () => { if (s.phase === 'play' && s.turn === seat) this.play(seat, botPick(this.view(seat), s.opts.level), true); };
-    if (p.bot) return go((750 + Math.random() * 650) * quick, auto);
-    if (!p.on) return go(Math.max(900, GRACE - (Date.now() - p.left)), auto);
+    const listening = ['partner', 'open'].includes(s.opts.signals) && this.isLive((seat + 2) & 3); // leave partner time to signal
+    if (p.bot) return go((listening ? 2300 + Math.random() * 500 : 750 + Math.random() * 650) * quick, auto);
+    const hold = (p.hold || 0) - Date.now();
+    if (!p.on) return go(Math.max(900, GRACE - (Date.now() - p.left), hold), auto);
     if (s.opts.clock && !this.solo) {
       s.turnKey === `${s.handNo}:${s.played.length}` || (s.turnKey = `${s.handNo}:${s.played.length}`, s.turnAt = Date.now());
-      const left = Math.max(1500, s.opts.clock * 1000 - (Date.now() - s.turnAt));
+      const left = Math.max(1500, s.opts.clock * 1000 - (Date.now() - s.turnAt), hold);
       s.deadline = left; go(left, auto);
     }
   }
@@ -247,6 +292,8 @@ export class Room {
   toJSON() { return { code: this.code, s: this.s, cid: this.cid }; }
   static restore(d, o) {
     const r = new Room({ code: d.code, ...o }); r.s = d.s; r.cid = d.cid;
+    r.s.opts = { ...DEFAULT_OPTS, ...r.s.opts }; // tables saved by an older version
+    r.s.wish ||= [null, null, null, null]; r.s.known ||= [[], [], [], []]; r.s.led ||= [null, null, null, null];
     r.s.seats.forEach(p => { if (p && !p.bot) { p.on = false; p.left = Date.now(); } });
     return r;
   }

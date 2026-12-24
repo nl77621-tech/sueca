@@ -102,6 +102,7 @@ export const defs = () => `<svg width="0" height="0" style="position:absolute" a
   <pattern id="clothR0" width="9" height="9" patternUnits="userSpaceOnUse"><rect width="9" height="9" fill="${RED}"/><path d="M0 4.5H9M4.5 0V9" stroke="${OCH}" stroke-width="1.5"/><circle cx="4.5" cy="4.5" r="1.8" fill="#fff"/></pattern>
   <pattern id="clothR1" width="10" height="10" patternUnits="userSpaceOnUse"><rect width="10" height="10" fill="${RED}"/><path d="M5 1.4C8 4 8 6 5 8.6C2 6 2 4 5 1.4Z" fill="#fff"/><circle cx="5" cy="5" r="1.2" fill="${COB}"/></pattern>
   <pattern id="nback" width="12" height="12" patternUnits="userSpaceOnUse" x="50" y="70"><rect width="12" height="12" fill="#1B2230"/><path d="M0 0L12 12M12 0L0 12" stroke="#39465C" stroke-width="1"/><circle cx="6" cy="6" r="1.3" fill="#6AA8FF"/></pattern>
+  <radialGradient id="skin" cx=".38" cy=".3" r=".9"><stop offset="0" stop-color="#FFE2AE"/><stop offset="1" stop-color="#EBA94B"/></radialGradient>
   <linearGradient id="cardface" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#E9EBEF"/></linearGradient>
   <linearGradient id="cyl" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff"/><stop offset=".45" stop-color="#CFCABD"/><stop offset="1" stop-color="#7B766B"/></linearGradient>
   <linearGradient id="cylh" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset=".45" stop-color="#CFCABD"/><stop offset="1" stop-color="#7B766B"/></linearGradient>

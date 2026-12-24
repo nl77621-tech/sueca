@@ -82,7 +82,7 @@ const server = http.createServer((req, res) => {
   const origin = `${/^(localhost|127\.)/.test(req.headers.host || '') ? 'http' : 'https'}://${String(req.headers.host || '').replace(/[^\w.:-]/g, '')}`;
   const qr = p.match(/^\/qr\/([A-Z]{5})\.svg$/);
   if (qr) {
-    const q = qrcode(0, 'M'); q.addData(`${origin}/t/${qr[1]}`); q.make();
+    const q = qrcode(0, 'M'); q.addData(`${origin}/t/${qr[1]}${/^[0-3]$/.test(url.searchParams.get('s') || '') ? `?s=${url.searchParams.get('s')}` : ''}`); q.make();
     return out(200, 'image/svg+xml', q.createSvgTag({ cellSize: 4, margin: 8, scalable: true }));
   }
   const table = /^\/t\/[A-Za-z]{5}\/?$/.test(p);
@@ -146,7 +146,7 @@ wss.on('connection', (ws, req) => {
       const k = `${r.code}:${m.token}`, old = conns.get(k);
       conns.set(k, ws);
       room = r; token = m.token;
-      if (r.join({ name: m.name, av: m.av, token }) < 0) { conns.delete(k); room = null; return say({ t: 'err', e: 'full' }); }
+      if (r.join({ name: m.name, av: m.av, token, seat: m.seat }) < 0) { conns.delete(k); room = null; return say({ t: 'err', e: 'full' }); }
       if (old && old !== ws) { old.send(JSON.stringify({ t: 'err', e: 'elsewhere' })); old.close(4000); }
       return;
     }

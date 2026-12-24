@@ -38,6 +38,10 @@ const FX = {
   bad: t => [N.b, N.a, N.f, N.d].forEach((f, i) => pluck(t + i * .16, f / 2, .12)),
   big: t => { [N.D, N.A, N.d, N.f, N.a, N.dd, N.b, N.dd, N.a, N.dd].forEach((f, i) => pluck(t + i * .12, f, .17)); [N.d, N.f, N.a, N.dd].forEach(f => pluck(t + 1.3, f, .16)); },
   pen: t => hiss(t, .32, 5200, 2.5, .1),
+  tap1: t => { tone(t, 210, .07, .5, 'sine', 120); hiss(t, .03, 1800, .8, .3); },
+  tap2: t => { for (const d of [0, .16]) { tone(t + d, 210, .07, .5, 'sine', 120); hiss(t + d, .03, 1800, .8, .3); } },
+  knock2: t => { for (const d of [0, .2]) { tone(t + d, 135, .12, .8, 'sine', 70); hiss(t + d, .05, 700, .7, .6); } },
+  sign: t => tone(t, 520, .08, .07, 'sine', 700),
   say: t => tone(t, 620, .09, .1, 'sine', 880),
 };
 export function play(k) { if (!on || !ctx || ctx.state !== 'running') return; try { FX[k](ctx.currentTime + .005); } catch { /* ignore */ } }

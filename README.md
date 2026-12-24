@@ -15,6 +15,7 @@ npm test
 - `tools/icons.mjs`: redraws the app icons and link picture
 
 - `public/night.css`: the dark 3D look. `app.css` alone is the Portuguese tile look
+- `public/signals.js`: the traditional hand signals, drawn and animated. The table option is off, partner only, or everyone
 - `relay/`: voice and video relay (coturn), a second Railway service reached over a TCP proxy
 
 Voice and video go straight between phones when they can, and through the relay when they can't. The game needs `TURN_URL` (such as `turn:host:port?transport=tcp`) and the same `TURN_SECRET` as the relay. Open `/check` on any phone to test both routes.

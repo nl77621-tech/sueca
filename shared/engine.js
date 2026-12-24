@@ -112,6 +112,10 @@ function sampleWorld(v, unseen) {
       hands[v.dealer].push(v.trumpCard); room[v.dealer]--;
       pool = unseen.filter(c => c !== v.trumpCard);
     }
+    for (const c of v.known || []) { // cards partner has signalled holding
+      const p = (v.seat + 2) & 3;
+      if (tries < 10 && room[p] > 0 && pool.includes(c) && !v.voids[p][suitOf(c)]) { hands[p].push(c); room[p]--; pool = pool.filter(x => x !== c); }
+    }
     const useVoids = tries < 12;
     const ok = (s, c) => !useVoids || !v.voids[s][suitOf(c)];
     const list = shuffle(pool.slice());
@@ -153,11 +157,32 @@ function playOut(hands, trick, turn, trump, pts, me) {
   }
 }
 
+// What a bot does about a signal its partner has just made.
+function obey(v, opts, led) {
+  const w = v.wish; if (!w) return -1;
+  const plain = opts.filter(c => suitOf(c) !== v.trump);
+  if (led < 0) {
+    const s = w.suit ?? (w.knock ? w.back : undefined);
+    const of = opts.filter(c => suitOf(c) === s);
+    return of.length ? minBy(of, c => cheap(c, v.trump) + (rankOf(c) === 8 && !w.seven ? 40 : 0)) : -1;
+  }
+  if (w.knock && v.trick.length >= 2) { // "enche": put points on it, without taking it off partner if we can help it
+    const mate = v.trick.length - 2, give = (led === v.trump ? opts : plain).filter(c => ptsOf(c) > 0);
+    if (winnerIndex(v.trick, v.trump) === mate && give.length) return minBy(give, c => -ptsOf(c));
+  }
+  if (w.cut && suitOf(opts[0]) !== led) {
+    const cuts = opts.filter(c => suitOf(c) === v.trump && winnerIndex([...v.trick, c], v.trump) === v.trick.length);
+    if (cuts.length) return minBy(cuts, c => cheap(c, v.trump));
+  }
+  return -1;
+}
+
 /* view: { seat, hand, trick:[cards], trump, trumpCard, dealer, counts, voids, played:Set|Array, pts } */
 export function botPick(v, level = 'normal') {
   const led = v.trick.length ? suitOf(v.trick[0]) : -1;
   const opts = legal(v.hand, led);
   if (opts.length === 1) return opts[0];
+  const told = obey(v, opts, led); if (told >= 0) return told;
   if (level === 'easy') return Math.random() < 0.22 ? opts[(Math.random() * opts.length) | 0] : heuristic(v.hand, v.trick, v.trump);
   const worlds = level === 'hard' ? 110 : 14;
   const seen = new Set([...v.played, ...v.hand]);
