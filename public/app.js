@@ -506,7 +506,7 @@ function themes() {
   const keep = me.deck, peek = k => { setDeck(k, me.look); const h = [37, 29].map((c, i) => `<div class="pc" style="--i:${i}">${cardSVG(c)}</div>`).join(''); return h; };
   const decks = DECKS.map(k => `<button data-seg="me.deck" data-v='"${k}"' aria-pressed="${k === me.deck}"><span class="sw dk">${peek(k)}</span><span>${t('deck_' + k)}</span></button>`).join('');
   setDeck(keep, me.look);
-  const tables = TABLES.map(k => `<button data-seg="me.table" data-v='"${k}"' aria-pressed="${k === me.table}"><span class="sw tb tb-${k}"><i></i></span><span>${t('table_' + k)}</span></button>`).join('');
+  const tables = TABLES.map(k => `<button data-seg="me.table" data-v='"${k}"' aria-pressed="${k === me.table}"><span class="sw tt tt-${k}"><i></i></span><span>${t('table_' + k)}</span></button>`).join('');
   return `<h3 class="swh">${t('tableT')}</h3><div class="swatches">${tables}</div><h3 class="swh">${t('deckT')}</h3><div class="swatches">${decks}</div>`;
 }
 

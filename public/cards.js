@@ -32,7 +32,7 @@ const PIPS = {
 };
 
 function bust(kind, s) {
-  const red = s === 1 || s === 2, A = red ? RED : COB, D = red ? '#7E0C1B' : INK;
+  const red = s === 1 || (s === 2 && !four), A = red ? RED : COB, D = red ? '#7E0C1B' : INK;
   const hair = ['#3A2418', '#8A4B1E', '#C98A2B', '#1E1A22'][s];
   const cloth = `url(#cloth${red ? 'R' : 'B'}${s % 2})`;
   const robe = `<path d="M13 70V62C15 52 27 47 40 45H60C73 47 85 52 87 62V70Z" fill="${cloth}" stroke="${D}" stroke-width="1.2"/>`;
@@ -74,7 +74,7 @@ function court(kind, s) {
 }
 
 function ace(s) {
-  const c = suitColor(s), red = s === 1 || s === 2;
+  const c = suitColor(s), red = s === 1 || (s === 2 && !four);
   let petals = '';
   for (let i = 0; i < 8; i++) petals += `<path d="M0 -46C6 -40 6 -33 0 -29C-6 -33 -6 -40 0 -46Z" fill="${i % 2 ? OCH : red ? '#E9A9A5' : '#A9BDEB'}" transform="rotate(${i * 45})"/>`;
   return `<g transform="translate(57 74) scale(.95)">${petals}<circle r="27.5" fill="${GLZ}" stroke="${c}" stroke-width="1.4"/><circle r="30.6" fill="none" stroke="${OCH}" stroke-width="1.4"/></g>${pip(s, 57, 74, 38)}`;
