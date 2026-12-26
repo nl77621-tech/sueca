@@ -541,9 +541,9 @@ function drawReplay(before) {
   let a = 0, b = 0; for (const q of P.tricks.slice(0, k)) if (q.w >= 0) teamOf(q.w) === us ? a += q.p : b += q.p;
   const totals = !P.live || S.opts.count;
   const seats = [0, 1, 2, 3].map(r => {
-    const seat = (S.you + r) & 3, o = x ? (seat - x.l + 4) & 3 : -1, c = x && o < x.c.length ? x.c[o] : -1;
+    const seat = (S.you + r) & 3, o = x ? (seat - x.l + 4) & 3 : -1, c = x ? (o < x.c.length ? x.c[o] : -1) : seat === P.dealer ? P.trumpCard : -1;
     const rev = c >= 0 && P.revokes.some(v => v.seat === seat && v.c === c);
-    return `<div class="rp-s r${r} k${r & 1} ${x && x.w === seat ? 'w' : ''}" style="--o:${o}"><div class="rp-c ${c < 0 ? 'empty' : ''}">${c >= 0 ? `${cardSVG(c)}<i>${o + 1}</i>${rev ? `<em>${t('rpRev')}</em>` : ''}` : ''}</div><span>${seat === S.you ? t('you') : nm(seat)}</span></div>`;
+    return `<div class="rp-s r${r} k${r & 1} ${x && x.w === seat ? 'w' : ''}" style="--o:${o}"><div class="rp-c ${c < 0 ? 'empty' : ''}">${c >= 0 ? `${cardSVG(c)}${x ? `<i>${o + 1}</i>` : ''}${rev ? `<em>${t('rpRev')}</em>` : ''}` : ''}</div><span>${seat === S.you ? t('you') : nm(seat)}</span></div>`;
   }).join('');
   const line = !x ? t(P.dealer === S.you ? 'rpDealYou' : 'rpDeal', { n: nm(P.dealer), c: cardName(P.trumpCard), s: t(SUITS[P.trump]) })
     : x.w < 0 ? t('rpStop', { n: P.caller === S.you ? t('you') : nm(P.caller) })
@@ -609,7 +609,7 @@ const ACT = {
   tile() { me.name = $('#nm').value.trim(); me.av = (me.av + 1) % 8; saveMe(); $('.pick').innerHTML = avatarSVG(me.av, me.name); snd('lift'); },
   settings: settingsSheet, rules: rulesSheet, close: closeSheet,
   new() { if (named()) { session = null; connect(hello({ t: 'create' })); } },
-  solo() { me.name = $('#nm').value.trim().slice(0, 14); saveMe(); startSolo(store.get('solo', null)); },
+  solo() { me.name = $('#nm').value.trim().slice(0, 14); saveMe(); if (!session) hangUp(); startSolo(store.get('solo', null)); },
   join() { const c = $('#cd').value.toUpperCase().replace(/[^A-Z]/g, ''); if (c.length !== 5) { toast(t('needCode')); $('#cd').focus(); return; } joinCode(c); },
   sit() { joinCode(linkCode); }, skip() { home.skip = true; history.replaceState(null, '', '/'); home(); },
   share() { share(); }, inviteAny() { inviteSheet(-1); }, options: optionsSheet,
