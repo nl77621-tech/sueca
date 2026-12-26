@@ -147,3 +147,34 @@ test('a hand never gets stuck on someone who dropped off', () => {
     clearTimeout(r.timer);
   } finally { globalThis.setTimeout = real; }
 });
+
+test('replay: every trick is logged, and the finished hand keeps the deal', () => {
+  const { r } = table(); const s = r.s; s.phase = 'play'; const deal = s.hands.map(h => h.slice());
+  const seen = [];
+  while (s.phase !== 'handEnd') {
+    if (s.phase === 'trick') { r.clearTrick(); continue; }
+    // mid-hand, the trick log only ever holds cards that are already on the table
+    const snap = r.snapshot(0); for (const x of snap.tricks) for (const c of x.c) assert.ok(s.played.includes(c));
+    assert.equal(snap.prev, null);
+    r.play(s.turn, E.heuristic(s.hands[s.turn], s.trick, s.trump));
+  }
+  const p = r.snapshot(0).prev;
+  assert.equal(p.tricks.length, 10); assert.deepEqual(p.deal, deal);
+  assert.equal(p.tricks.reduce((a, x) => a + x.p, 0), 120);
+  p.tricks.forEach((x, k) => { assert.equal(x.w, (x.l + E.winnerIndex(x.c, p.trump)) & 3); if (k) assert.equal(x.l, p.tricks[k - 1].w); seen.push(...x.c); });
+  assert.equal(new Set(seen).size, 40);
+  r.newHand(); assert.equal(r.snapshot(1).prev.no, p.no); assert.equal(r.snapshot(1).tricks.length, 0);
+});
+test('replay: a hand stopped by a renúncia call keeps the half-played trick', () => {
+  const { r } = table({ renuncia: true }); const s = r.s; s.phase = 'play';
+  const a = s.turn, b = E.next(a);
+  s.hands[a] = [C('H', '3')]; s.hands[b] = [C('H', '4'), C('S', 'A')];
+  r.play(a, C('H', '3')); r.play(b, C('S', 'A')); r.accuse(a);
+  const p = s.prev; assert.equal(p.kind, 'renuncia');
+  assert.deepEqual(p.tricks.at(-1), { c: [C('H', '3'), C('S', 'A')], l: a, w: -1, p: 0 });
+  assert.deepEqual(p.revokes, [{ seat: b, c: C('S', 'A') }]);
+});
+test('replay: tables saved by the older version still load', () => {
+  const { r } = table(); const d = JSON.parse(JSON.stringify(r)); delete d.s.tricks; delete d.s.prev; delete d.s.dealt;
+  const q = Room.restore(d, {}); assert.deepEqual(q.s.tricks, []); assert.equal(q.snapshot(0).prev, null); clearTimeout(q.timer);
+});

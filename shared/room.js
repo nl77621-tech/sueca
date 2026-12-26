@@ -159,7 +159,7 @@ export class Room {
     if (s.tally.at(-1).won >= 0) s.tally.push({ marks: [], pts: [0, 0], won: -1 });
     if (s.tally.length > 40) s.tally.shift();
     const d = deal(s.dealer);
-    Object.assign(s, d, {
+    Object.assign(s, d, { dealt: d.hands.map(h => h.slice()), tricks: [],
       phase: 'deal', handNo: s.handNo + 1, turn: next(s.dealer), leader: next(s.dealer),
       trick: [], last: null, trickNo: 0, pts: [0, 0], took: [0, 0], played: [], result: null,
       voids: [0, 1, 2, 3].map(() => [false, false, false, false]),
@@ -191,6 +191,7 @@ export class Room {
       const p = s.trick.reduce((a, x) => a + ptsOf(x), 0);
       s.pts[teamOf(w)] += p; s.took[teamOf(w)]++;
       s.last = { cards: s.trick.slice(), leader: s.leader, winner: w, pts: p };
+      (s.tricks ||= []).push({ c: s.last.cards, l: s.leader, w, p });
       s.phase = 'trick'; s.turn = -1;
     }
     this.update(); this.botSignals(i, c);
@@ -227,6 +228,14 @@ export class Room {
       s.mult = 1;
     } else if (s.opts.tie === 'double') s.mult = Math.min(4, s.mult * 2);
     r.match = t.won;
+    const tricks = (s.tricks || []).slice();
+    if (s.phase === 'play' && s.trick.length) tricks.push({ c: s.trick.slice(), l: s.leader, w: -1, p: 0 }); // stopped mid-trick by a renúncia call
+    // The replay of a finished hand. Everything in it is open now the hand is over.
+    s.prev = {
+      no: s.handNo, dealer: s.dealer, trump: s.trump, trumpCard: s.trumpCard, tricks, deal: s.dealt || null,
+      names: s.seats.map(p => p.name), revokes: s.revokes.map(x => ({ seat: x.seat, c: x.c })),
+      kind: r.kind, win: r.win, pts: s.pts.slice(), caller: r.caller ?? -1,
+    };
     s.result = r; s.phase = 'handEnd'; s.endAt = Date.now() + (t.won >= 0 ? 45000 : 25000); s.turn = -1; s.trick = [];
     s.seats.forEach(p => { p.ready = false; });
     this.update();
@@ -288,7 +297,7 @@ export class Room {
     return Object.assign(o, {
       hand: mine, legal: s.phase === 'play' && s.turn === i ? (s.opts.renuncia ? mine : legal(mine, led)) : [],
       trick: s.trick, leader: s.leader, turn: s.turn, trump: s.trump, trumpCard: s.trumpCard, trumpUp: upTrump,
-      dealer: s.dealer, handNo: s.handNo, trickNo: s.trickNo, last: s.last,
+      dealer: s.dealer, handNo: s.handNo, trickNo: s.trickNo, last: s.last, tricks: s.tricks || [], prev: s.prev || null,
       pts: s.opts.count || s.phase === 'handEnd' ? s.pts : null, took: s.took, mult: s.mult, tally: s.tally, result: s.result, left: s.deadline,
     });
   }
@@ -298,7 +307,7 @@ export class Room {
   static restore(d, o) {
     const r = new Room({ code: d.code, ...o }); r.s = d.s; r.cid = d.cid;
     r.s.opts = { ...DEFAULT_OPTS, ...r.s.opts }; // tables saved by an older version
-    r.s.wish ||= [null, null, null, null]; r.s.known ||= [[], [], [], []]; r.s.led ||= [null, null, null, null];
+    r.s.wish ||= [null, null, null, null]; r.s.tricks ||= []; r.s.prev ||= null; r.s.known ||= [[], [], [], []]; r.s.led ||= [null, null, null, null];
     r.s.seats.forEach(p => { if (p && !p.bot) { p.on = false; p.left = Date.now(); } });
     return r;
   }

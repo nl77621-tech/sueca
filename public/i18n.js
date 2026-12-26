@@ -13,7 +13,7 @@ const EN = {
   us: 'Nós', them: 'Eles', wonHand: 'We won the hand', lostHand: 'They won the hand', dbl: 'Over 90 points', dblL: 'They passed 90', bandeira: 'Bandeira!', bandeiraL: 'They got a bandeira', tied: 'Sixty all', tieT: 'Nobody scores.', tieD: 'Nobody scores. The next hand counts double.',
   worth1: 'Worth 1 game.', worthN: 'Worth {n} games.', matchW: 'We won the match!', matchL: 'They won the match', matches: 'Matches: us {a}, them {b}.', nextHand: 'Next hand', nextMatch: 'New match', waitingFor: 'Waiting for {n}', startsIn: 'Starts by itself in {s} s',
   renW: 'Caught!', renL: 'Renúncia', renHit: '{a} caught {b} breaking suit: {c} was played with {s} still in hand. That costs the match.', renMiss: '{a} called renúncia, but nobody broke suit. That costs the match.', callQ: 'Call renúncia?', callS: 'If an opponent broke suit this hand, you win the match. If not, you lose it.', call: 'Call it',
-  talk: 'Talk live at the table', talkS: 'Friends hear and see you while you play. You can switch it on or off any time.', look: 'Look', lookNight: 'Dark', lookTile: 'Tile',
+  talk: 'Talk live at the table', talkS: 'Friends hear and see you while you play. You can switch it on or off any time.',
   signals: 'Hand signals', signalsS: 'The traditional signs, sent with a tap', sOff: 'Off', sPartner: 'Partner', sOpen: 'Everyone', signalsWho: 'Partner: only your partner sees them. Everyone: the other team can spot them too.',
   sg: ['Hearts', 'Diamonds', 'Clubs', 'Spades', 'Ace', 'Seven', 'King', 'Jack', 'Queen', 'Fill it', 'Cut', 'Nothing'],
   sgd: ['Move your mouth: hearts', 'Wink: diamonds', 'Look up: clubs', 'Look aside: spades', 'Two fingers on the table: ace', 'One finger on the table: seven', 'Touch your chin: king', 'Touch your ear: jack', 'Touch your chest: queen', 'Knock on the table: put points on it, or play that suit back', 'Slide a finger: cut with a trump', 'Lower your cards: I have nothing'],
@@ -27,6 +27,10 @@ const EN = {
   r2h: 'Card order and points', r2: 'The 7 is the second strongest card. After these come 6, 5, 4, 3, 2, worth nothing.',
   r3h: 'Playing', r3: 'Play goes to the right. The player on the dealer’s right leads. You must follow suit if you can. If you can’t, play anything, and a trump beats every other suit. Whoever wins the trick leads the next.',
   r4h: 'Scoring', r4: '61 to 90 points is 1 game. 91 to 119 is 2. All 120 is a bandeira, worth 4. The first team to 4 games wins the match.',
+  replay: 'Replay', replayHand: 'Watch the replay', replayLast: 'Replay the last hand', rpPrev: 'Last hand', rpNow: 'This hand', rpDealH: 'The deal', rpTrick: 'Trick {k} of {n}',
+  rpDeal: '{n} dealt and turned up the {c}. Trump is {s}.', rpDealYou: 'You dealt and turned up the {c}. Trump is {s}.', rpTook: '{n} took it, {p} points.', rpTookYou: 'You took it, {p} points.', rpStop: '{n} called renúncia here.', rpRev: 'renúncia',
+  rpHands: 'Cards in hand', rpHandsS: 'Raised cards are played in this trick.', rpBack: 'Previous trick', rpNext: 'Next trick', rpNone: 'Nothing to replay yet', rpGo: 'Go to trick {k}',
+  tableT: 'Table', deckT: 'Cards', table_night: 'Dark', table_tile: 'Azulejo', table_tasca: 'Tasca', deck_classic: 'Classic', deck_modern: 'Modern', deck_four: 'Four colours',
   r5h: 'Renúncia', r5: 'If the table allows it, the game won’t stop you from breaking suit. An opponent who notices can call it and take the match. A wrong call gives the match away.',
 };
 const PT = {
@@ -43,7 +47,7 @@ const PT = {
   us: 'Nós', them: 'Eles', wonHand: 'Ganhámos o jogo', lostHand: 'Ganharam eles', dbl: 'Mais de 90 pontos', dblL: 'Eles passaram os 90', bandeira: 'Bandeira!', bandeiraL: 'Levámos bandeira', tied: 'Sessenta a sessenta', tieT: 'Ninguém marca.', tieD: 'Ninguém marca. O próximo jogo vale a dobrar.',
   worth1: 'Vale 1 jogo.', worthN: 'Vale {n} jogos.', matchW: 'Ganhámos a partida!', matchL: 'Eles ganharam a partida', matches: 'Partidas: nós {a}, eles {b}.', nextHand: 'Próximo jogo', nextMatch: 'Nova partida', waitingFor: 'À espera de {n}', startsIn: 'Começa sozinho em {s} s',
   renW: 'Apanhado!', renL: 'Renúncia', renHit: '{a} apanhou {b} a renunciar: jogou {c} e ainda tinha {s}. Custa a partida.', renMiss: '{a} acusou renúncia, mas ninguém renunciou. Custa a partida.', callQ: 'Acusar renúncia?', callS: 'Se um adversário renunciou neste jogo, ganhas a partida. Se não, perdes.', call: 'Acusar',
-  talk: 'Conversar em direto à mesa', talkS: 'Os amigos ouvem-te e veem-te enquanto jogam. Podes ligar ou desligar quando quiseres.', look: 'Aspeto', lookNight: 'Escuro', lookTile: 'Azulejo',
+  talk: 'Conversar em direto à mesa', talkS: 'Os amigos ouvem-te e veem-te enquanto jogam. Podes ligar ou desligar quando quiseres.',
   signals: 'Sinais', signalsS: 'Os sinais tradicionais, com um toque', sOff: 'Sem', sPartner: 'Parceiro', sOpen: 'Todos', signalsWho: 'Parceiro: só o teu parceiro os vê. Todos: a outra equipa também pode reparar.',
   sg: ['Copas', 'Ouros', 'Paus', 'Espadas', 'Ás', 'Sete', 'Rei', 'Valete', 'Dama', 'Enche', 'Corta', 'Sem jogo'],
   sgd: ['Mexer a boca: copas', 'Piscar o olho: ouros', 'Olhar para cima: paus', 'Olhar para o lado: espadas', 'Dois dedos na mesa: ás', 'Um dedo na mesa: sete', 'Tocar no queixo: rei', 'Tocar na orelha: valete', 'Tocar no peito: dama', 'Bater na mesa: enche, ou volta a esse naipe', 'Passar o dedo na mesa: corta', 'Baixar as cartas: não tenho jogo'],
@@ -57,6 +61,10 @@ const PT = {
   r2h: 'Ordem e valor das cartas', r2: 'O 7 (a manilha) é a segunda carta mais forte. Depois destas vêm 6, 5, 4, 3 e 2, que não valem nada.',
   r3h: 'Jogar', r3: 'Joga-se para a direita. Sai o jogador à direita de quem deu. És obrigado a assistir ao naipe. Se não tiveres, joga o que quiseres, e o trunfo ganha aos outros naipes. Quem faz a vaza sai na seguinte.',
   r4h: 'Pontuação', r4: 'De 61 a 90 pontos vale 1 jogo. De 91 a 119 vale 2. Os 120 são bandeira e valem 4. A primeira equipa a chegar a 4 jogos ganha a partida.',
+  replay: 'Repetição', replayHand: 'Ver a repetição', replayLast: 'Rever a última mão', rpPrev: 'Última mão', rpNow: 'Esta mão', rpDealH: 'As cartas', rpTrick: 'Vaza {k} de {n}',
+  rpDeal: '{n} deu e virou o {c}. O trunfo é {s}.', rpDealYou: 'Deste e viraste o {c}. O trunfo é {s}.', rpTook: '{n} levou, {p} pontos.', rpTookYou: 'Levaste, {p} pontos.', rpStop: '{n} acusou renúncia aqui.', rpRev: 'renúncia',
+  rpHands: 'Cartas na mão', rpHandsS: 'As cartas levantadas são as jogadas nesta vaza.', rpBack: 'Vaza anterior', rpNext: 'Vaza seguinte', rpNone: 'Ainda não há nada para rever', rpGo: 'Ir para a vaza {k}',
+  tableT: 'Mesa', deckT: 'Cartas', table_night: 'Escuro', table_tile: 'Azulejo', table_tasca: 'Tasca', deck_classic: 'Clássico', deck_modern: 'Moderno', deck_four: 'Quatro cores',
   r5h: 'Renúncia', r5: 'Se a mesa permitir, o jogo não te impede de renunciar. Um adversário que repare pode acusar e ficar com a partida. Uma acusação errada entrega-a.',
 };
 export const SAY = [['Boa!', 'Nice!'], ['Eh pá!', 'Oh man!'], ['Anda lá…', 'Come on…'], ['Que sorte!', 'So lucky!'], ['Ó parceiro…', 'Oh, partner…'], ['Já foste!', "You're done!"], ['Calma…', 'Easy now…'], ['Parabéns!', 'Congrats!'], ['Bandeira!', 'All 120!'], ['Tás a dormir?', 'You asleep?'], ['👏', ''], ['😂', '']];

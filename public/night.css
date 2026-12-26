@@ -3,7 +3,7 @@
 [data-look=night]{--cobalt:#0E1116;--cobalt-deep:#171B22;--glaze:#EEF1F5;--ochre:#F5A524;--ink:#1A1206;--slip:#171B22;--us:#F5A524;--them:#6AA8FF;--s1:#171B22;--s2:#1F242D;--line:#2C333F;--mut:#A3ACBA;
   background:#0B0D11;font-family:Sora,system-ui,sans-serif;font-size:16px;font-weight:400}
 [data-look=night] :is(h1,h2,h3){font-family:Sora,system-ui,sans-serif;font-weight:800;letter-spacing:-.03em;line-height:1.08}
-[data-look=night] .nx{font:800 27px Sora,sans-serif;letter-spacing:-.04em}
+.nx{font:800 27px Sora,sans-serif;letter-spacing:-.04em}
 [data-look=night] .mono{font:800 28px Sora,sans-serif;fill:#fff}
 [data-look=night] .tn{font:800 17px Sora,sans-serif;letter-spacing:.02em}
 [data-look=night] :is(#home,#lobby){background:radial-gradient(120% 55% at 50% 0,#222A37 0,#12161D 55%,#0B0D11 100%)}
@@ -119,3 +119,33 @@
 [data-look=night] :is(.sigb.r1,.sigb.r3){box-shadow:inset 0 1px 0 #ffffff2b,0 0 0 2px var(--them),0 10px 26px #000c}
 [data-look=night] .invite{background:#0B0D11}[data-look=night] .invite b{color:var(--ochre)}
 [data-look=night] dialog::backdrop{background:#05070ab8}
+
+/* replay and theme pickers, dark */
+[data-look=night] .swatches button{background:#0B0D11;box-shadow:0 0 0 1px var(--line)}
+[data-look=night] .swatches button[aria-pressed=true]{box-shadow:0 0 0 2.5px var(--ochre),0 6px 16px #0008;color:#fff}
+[data-look=night] .swatches button>span:last-child{color:var(--mut)}[data-look=night] .swatches button[aria-pressed=true]>span:last-child{color:#fff}
+[data-look=night] .rp-t{background:radial-gradient(ellipse 75% 65% at 50% 45%,#4A5C7E 0,#2C3850 55%,#1B2333 100%);box-shadow:inset 0 0 0 1.5px #0007,inset 0 6px 20px #0008,0 0 0 4px #262E3A,0 0 0 5.5px #F5A524}
+[data-look=night] .rp-t>.suit path{fill:#18202E}
+[data-look=night] .rp-dots span{background:#3A4351}[data-look=night] .rp-dots [aria-current=true] span{background:var(--ochre)}
+[data-look=night] .rp-h{background:#0B0D11;box-shadow:inset 0 2px 8px #000,0 0 0 1px var(--line)}
+[data-look=night] .rp-h small{color:var(--mut)}
+[data-look=night] .btn.ghost{background:none;box-shadow:none;color:#D5DAE2;font-weight:600;margin-top:6px}
+
+/* Tasca: a café table, green baize in a varnished wooden rim, on old wood */
+[data-table=tasca]{--line:#4A3626;--mut:#BDAE98;background:#1A110A}
+[data-table=tasca] :is(#home,#lobby){background:radial-gradient(120% 55% at 50% 0,#4E3320 0,#2A1B10 55%,#1A110A 100%)}
+[data-table=tasca] #game{background:#1A110A}
+[data-table=tasca] #felt{background:radial-gradient(ellipse 100% 62% at 50% 40%,#53361F 0,#341F11 58%,#1A110A 100%)}
+[data-table=tasca] #felt::before{display:block;opacity:.55;mix-blend-mode:normal;background-image:repeating-linear-gradient(90deg,#0000 0 1px,#00000030 1px 2px,#0000 2px 23px,#ffffff08 23px 24px,#0000 24px 61px,#0000002e 61px 63px,#0000 63px 118px)}
+[data-table=tasca] #table{background:radial-gradient(ellipse 75% 60% at 50% 42%,#2E8E5F 0,#1C6C47 46%,#0E4330 100%);box-shadow:inset 0 0 0 1.5px #0007,inset 0 6px 26px #0009,0 0 0 9px #7A4B27,0 0 0 10.5px #D9A54A,0 0 0 13px #3A2413,0 9px 0 13px #26170C,0 20px 0 12px #140C06,0 50px 60px 10px #000c}
+[data-table=tasca] #table::after{border-color:#f2e6c626}
+[data-table=tasca] #inlay path{fill:#0E4330}[data-table=tasca] #inlay.r path{fill:#5E1D20}
+[data-table=tasca] .round-table::before{background:radial-gradient(circle at 50% 35%,#2E8E5F,#0E4330 80%);box-shadow:0 0 0 7px #7A4B27,0 0 0 8.5px #D9A54A,0 14px 0 6px #140C06,0 34px 40px #000b}
+[data-table=tasca] :is(.ticket,.talk,.sheetpaper){background:linear-gradient(#3A2818,#22170E)}
+[data-table=tasca] :is(.btn:not(.main):not(.ghost),.round:not(.on),.tb:not(.on),.ticket .btn){background:linear-gradient(#4A3422,#33231696)}
+[data-table=tasca] :is(.field,.seg,.sh .seg,.bigtally,.rp-h,.invite,.swatches button){background:#140C06}
+[data-table=tasca] dialog{background:#24180F}[data-table=tasca] .sh .btn:not(.main){background:linear-gradient(#45311F,#33241A)}
+[data-table=tasca] #over{background:#0d0804d6}
+[data-table=tasca] .slip{background:linear-gradient(#2A1B10,#1A110A)}
+[data-table=tasca] .rp-t{background:radial-gradient(ellipse 75% 65% at 50% 45%,#2E8E5F 0,#1C6C47 55%,#0E4330 100%);box-shadow:inset 0 0 0 1.5px #0007,inset 0 6px 20px #0008,0 0 0 4px #7A4B27,0 0 0 5.5px #D9A54A}
+[data-table=tasca] .rp-t>.suit path{fill:#0E4330}

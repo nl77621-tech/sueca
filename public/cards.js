@@ -1,19 +1,23 @@
 // All card art is drawn here, in code: Portuguese faience colours, tile-patterned courts, a tiled back.
+// Three decks: classic (azulejo courts, tiled back), modern (big clean pips) and four-colour (modern, one colour per suit).
 import { SUITS, RANKS, suitOf, rankOf } from '/shared/engine.js';
 
-let RED = '#C4162A', INK = '#15224F', COB = '#1F45AE', OCH = '#F0AE1C', night = false;
+let RED = '#C4162A', INK = '#15224F', COB = '#1F45AE', OCH = '#F0AE1C', night = false, four = false, darkUI = false;
 const GLZ = '#FFFFFF', SKIN = '#F6D5B4';
-export function setDeck(look) {
-  night = look === 'night';
+export const DECKS = ['classic', 'modern', 'four'];
+// deck: how the cards look. look: the rest of the screen (only the avatars here depend on it).
+export function setDeck(deck, look = 'night') {
+  night = deck !== 'classic'; four = deck === 'four'; darkUI = look === 'night';
   [RED, INK, COB, OCH] = night ? ['#D81E3A', '#151A22', '#2C5FC4', '#F5A524'] : ['#C4162A', '#15224F', '#1F45AE', '#F0AE1C'];
 }
+const FOUR = ['#151A22', '#D81E3A', '#1C5FD6', '#13824A'];
 const SHAPE = [
   'M50 8C58 27 88 41 88 63C88 80 66 84 55 71C56 82 60 89 67 93H33C40 89 44 82 45 71C34 84 12 80 12 63C12 41 42 27 50 8Z',
   'M50 92C40 76 9 58 9 33C9 9 40 5 50 28C60 5 91 9 91 33C91 58 60 76 50 92Z',
   'M50 5C59 23 71 38 87 50C71 62 59 77 50 95C41 77 29 62 13 50C29 38 41 23 50 5Z',
   'M50 7C63 7 73 18 71 31C69 37 66 41 62 45C75 38 92 46 92 62C92 80 67 85 55 70C56 82 60 89 67 93H33C40 89 44 82 45 70C33 85 8 80 8 62C8 46 25 38 38 45C34 41 31 37 29 31C27 18 37 7 50 7Z',
 ];
-export const suitColor = s => (s === 1 || s === 2 ? RED : INK);
+export const suitColor = s => (four ? FOUR[s] : s === 1 || s === 2 ? RED : INK);
 export const suitSVG = (s, fill) => `<svg class="suit" viewBox="0 0 100 100" aria-hidden="true"><path d="${SHAPE[s]}" fill="${fill || suitColor(s)}"/></svg>`;
 const pip = (s, x, y, w, flip, fill) => `<path class="pp" d="${SHAPE[s]}" fill="${fill || suitColor(s)}" transform="translate(${x} ${y}) ${flip ? 'rotate(180)' : ''} scale(${w / 100}) translate(-50 -50)"/>`;
 
@@ -115,6 +119,6 @@ export const defs = () => `<svg width="0" height="0" style="position:absolute" a
 
 const AV = [[COB, OCH], [RED, OCH], ['#1F7A56', OCH], ['#5F2C6B', '#F2B8C6'], ['#C96A12', COB], ['#0E7C8C', '#F7D774'], [INK, RED], ['#8A2F4F', '#8FD0B5']];
 const DISC = [['#7FA8FF', '#2749A8'], ['#FF8A8A', '#A11D33'], ['#6FE0B4', '#0F6B4C'], ['#D59BFF', '#5C2A92'], ['#FFC27A', '#A9560C'], ['#7FE3F0', '#0B6273'], ['#C9D2E0', '#3A4558'], ['#FF9FCB', '#8C1F5A']];
-export const avatarSVG = (i, name = '') => { if (night) { return `<svg viewBox="0 0 60 60" aria-hidden="true"><rect width="60" height="60" fill="url(#disc${i % 8})"/><text x="30" y="40" text-anchor="middle" class="mono">${(name.match(/[\p{L}\p{N}]/u) || ['?'])[0].toUpperCase()}</text></svg>`; } const [a, b] = AV[i % 8]; return `<svg viewBox="0 0 30 30" aria-hidden="true">${TILE(a, b, '#F7FAFF')}</svg>`; };
+export const avatarSVG = (i, name = '') => { if (darkUI) { return `<svg viewBox="0 0 60 60" aria-hidden="true"><rect width="60" height="60" fill="url(#disc${i % 8})"/><text x="30" y="40" text-anchor="middle" class="mono">${(name.match(/[\p{L}\p{N}]/u) || ['?'])[0].toUpperCase()}</text></svg>`; } const [a, b] = AV[i % 8]; return `<svg viewBox="0 0 30 30" aria-hidden="true">${TILE(a, b, '#F7FAFF')}</svg>`; };
 export const tileURL = (a, b, g) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 30">${TILE(a, b, g)}</svg>`)}")`;
 export { SUITS };

@@ -1,6 +1,6 @@
 import { Room } from '/shared/room.js';
 import { suitOf, rankOf, teamOf, SUITS, ptsOf } from '/shared/engine.js';
-import { cardSVG, backSVG, suitSVG, avatarSVG, tileURL, defs, setLetters, setDeck, cardName } from './cards.js';
+import { cardSVG, backSVG, suitSVG, avatarSVG, tileURL, defs, setLetters, setDeck, cardName, DECKS } from './cards.js';
 import { tallySVG } from './tally.js';
 import { play as snd, buzz, unlock, setSound, audio } from './sound.js';
 import { t, list, SAY, setLang, lang } from './i18n.js';
@@ -16,8 +16,12 @@ const store = {
 const uid = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
 const me = Object.assign({ name: '', av: Math.floor(Math.random() * 8), token: uid(), lang: /^pt/i.test(navigator.language) ? 'pt' : 'en', sound: true, letters: 'KQJ', oneTap: false, look: 'night' }, store.get('me', {}));
 const saveMe = () => store.set('me', me);
+// Themes: a table (the whole screen) and a deck, each saved on this phone. The old Look setting becomes one of each.
+const TABLES = ['night', 'tasca', 'tile'];
+if (!TABLES.includes(me.table)) me.table = me.look === 'tile' ? 'tile' : 'night';
+if (!DECKS.includes(me.deck)) me.deck = me.look === 'tile' ? 'classic' : 'modern';
 saveMe(); setLang(me.lang); setSound(me.sound); setLetters(me.letters);
-function applyLook() { document.body.dataset.look = me.look; setDeck(me.look); $('#defs').innerHTML = defs(); }
+function applyLook() { me.look = me.table === 'tile' ? 'tile' : 'night'; document.body.dataset.look = me.look; document.body.dataset.table = me.table; setDeck(me.deck, me.look); $('#defs').innerHTML = defs(); }
 const stats = Object.assign({ p: 0, w: 0, b: 0 }, store.get('stats', {}));
 
 const ICON = {
@@ -26,7 +30,7 @@ const ICON = {
   share: '<path d="M12 15V4M8 7.5 12 3.5l4 4M6 11H5v9h14v-9h-1"/>',
   chat: '<path d="M4 5h16v11h-9l-5 4v-4H4z"/>', mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/>',
   cam: '<rect x="3" y="6" width="12" height="12" rx="2"/><path d="m15 11 6-3.5v9L15 13"/>',
-  micoff: '<path d="M9 9v2a3 3 0 0 0 4.5 2.6M15 10V6a3 3 0 0 0-5.7-1.3M5.5 11.5a6.5 6.5 0 0 0 10 5.5M18.5 11.5c0 1-.2 2-.6 2.800M12 18v3M4 3l16 18"/>', camoff: '<path d="M7 6h6a2 2 0 0 1 2 2v3l6-3.5v9l-4-2.300M15 15v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8c0-.8.4-1.4 1-1.7M3 3l18 18"/>', bulb: '<path d="M9 17h6M10 20.5h4M8.5 14.5A6 6 0 1 1 15.5 14.5L15 17H9z"/>', hand: '<path d="M8 13V6.5a1.6 1.6 0 0 1 3.2 0V11M11.2 10.5V4.6a1.6 1.6 0 0 1 3.2 0v6M14.4 11V6.2a1.6 1.6 0 0 1 3.2 0V14c0 4-2.4 6.5-6 6.5-3 0-4.4-1.4-5.9-4.2L4 13.2c-.6-1.2 1-2.3 2-1.3L8 14"/>', flag: '<path d="M6 21V4h12l-3 4 3 4H6"/>',
+  micoff: '<path d="M9 9v2a3 3 0 0 0 4.5 2.6M15 10V6a3 3 0 0 0-5.7-1.3M5.5 11.5a6.5 6.5 0 0 0 10 5.5M18.5 11.5c0 1-.2 2-.6 2.800M12 18v3M4 3l16 18"/>', camoff: '<path d="M7 6h6a2 2 0 0 1 2 2v3l6-3.5v9l-4-2.300M15 15v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8c0-.8.4-1.4 1-1.7M3 3l18 18"/>', bulb: '<path d="M9 17h6M10 20.5h4M8.5 14.5A6 6 0 1 1 15.5 14.5L15 17H9z"/>', hand: '<path d="M8 13V6.5a1.6 1.6 0 0 1 3.2 0V11M11.2 10.5V4.6a1.6 1.6 0 0 1 3.2 0v6M14.4 11V6.2a1.6 1.6 0 0 1 3.2 0V14c0 4-2.4 6.5-6 6.5-3 0-4.4-1.4-5.9-4.2L4 13.2c-.6-1.2 1-2.3 2-1.3L8 14"/>', flag: '<path d="M6 21V4h12l-3 4 3 4H6"/>', back: '<path d="m15 5-7 7 7 7"/>', fwd: '<path d="m9 5 7 7-7 7"/>',
 };
 const icon = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[k]}</svg>`;
 
@@ -38,9 +42,9 @@ const lostPointer = matchMedia('(prefers-reduced-motion:reduce)');
 
 /* ---------- small UI helpers ---------- */
 let toastT; function toast(m) { const e = $('#toast'); e.textContent = m; e.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => e.classList.remove('show'), 3200); }
-function show(id) { for (const s of ['home', 'lobby', 'game']) $('#' + s).hidden = s !== id; document.body.dataset.at = id; document.querySelector('meta[name=theme-color]').content = me.look === 'night' ? '#0B0D11' : id === 'game' ? '#0A4634' : '#17389A'; }
+function show(id) { for (const s of ['home', 'lobby', 'game']) $('#' + s).hidden = s !== id; document.body.dataset.at = id; document.querySelector('meta[name=theme-color]').content = me.table === 'tasca' ? '#1A110A' : me.look === 'night' ? '#0B0D11' : id === 'game' ? '#0A4634' : '#17389A'; }
 const sheet = $('#sheet');
-function openSheet(html) { sheet.innerHTML = `<div class="sh">${html}</div>`; if (!sheet.open) sheet.showModal(); sheet.scrollTop = 0; }
+function openSheet(html, kind = '') { sheet.dataset.kind = kind; sheet.innerHTML = `<div class="sh">${html}</div>`; if (!sheet.open) sheet.showModal(); sheet.scrollTop = 0; }
 function closeSheet() { if (sheet.open) sheet.close(); }
 sheet.addEventListener('click', e => { if (e.target === sheet) closeSheet(); });
 const seg = (k, val, items, dis) => `<div class="seg" role="group">${items.map(([v, l]) => `<button data-seg="${k}" data-v='${JSON.stringify(v)}' aria-pressed="${v === val}" ${dis ? 'disabled' : ''}>${l}</button>`).join('')}</div>`;
@@ -231,6 +235,7 @@ function onState(n) {
   if (!p) wake();
   if (p && p.phase !== 'lobby' && S.phase !== 'lobby' && p.opts.signals !== S.opts.signals && (p.opts.signals === 'off' || S.opts.signals === 'off')) toast(t(S.opts.signals === 'off' ? 'sigOff' : 'sigOn'));
   if (S.phase === 'lobby') return lobby();
+  if (sheet.open && sheet.dataset.kind === 'replay') drawReplay(p);
   const fresh = $('#game').hidden; if (fresh) { show('game'); measure(); }
   render(p && p.phase !== 'lobby' ? p : null);
 }
@@ -409,7 +414,7 @@ function drawOver(first) {
       ${r.kind === 'renuncia' ? '' : `<div class="score"><div class="k0 ${r.win === 1 - a ? 'lose' : ''}"><small>${t('us')}</small>${r.pts[a]}</div><div class="k1 ${won ? 'lose' : ''}"><small>${t('them')}</small>${r.pts[1 - a]}</div></div>`}
       <p>${text}${over ? ` ${t('matches', mc)}` : ''}</p></div>
       <div class="bigtally">${T.svg}</div>
-      <div><button class="btn main" data-a="ready">${t(over ? 'nextMatch' : 'nextHand')}</button><p class="waiting"></p></div></div>`;
+      <div><button class="btn main" data-a="ready">${t(over ? 'nextMatch' : 'nextHand')}</button>${S.prev ? `<button class="btn ghost" data-a="replay">${t('replayHand')}</button>` : ''}<p class="waiting"></p></div></div>`;
     box.hidden = false; closeSheet();
     if (r.win >= 0) for (let i = 0; i < Math.max(1, r.gain); i++) setTimeout(() => S?.phase === 'handEnd' && snd('pen'), 550 + i * 420);
     if (won && (over || r.kind === 'bandeira')) { snd('big'); party(); buzz([40, 60, 40, 60, 120]); } else snd(won ? 'good' : r.win < 0 ? 'turn' : 'bad');
@@ -496,21 +501,88 @@ $('#cards').addEventListener('keydown', e => { const el = e.target.closest('.car
 $('#seats').addEventListener('click', e => { const bot = e.target.closest('.seat.bot'); if (bot) return inviteSheet(+bot.dataset.s); const s = e.target.closest('.seat.cam'); if (!s) return; const was = s.classList.contains('big'); $('#seats').querySelectorAll('.big').forEach(x => x.classList.remove('big')); s.classList.toggle('big', !was); });
 $('#felt').addEventListener('pointerdown', () => { if (!$('#sig').hidden) { $('#sig').hidden = true; drawDock(); } if (S && lifted >= 0) { lifted = -1; layHand(); } });
 
+/* ---------- themes ---------- */
+function themes() {
+  const keep = me.deck, peek = k => { setDeck(k, me.look); const h = [37, 29].map((c, i) => `<div class="pc" style="--i:${i}">${cardSVG(c)}</div>`).join(''); return h; };
+  const decks = DECKS.map(k => `<button data-seg="me.deck" data-v='"${k}"' aria-pressed="${k === me.deck}"><span class="sw dk">${peek(k)}</span><span>${t('deck_' + k)}</span></button>`).join('');
+  setDeck(keep, me.look);
+  const tables = TABLES.map(k => `<button data-seg="me.table" data-v='"${k}"' aria-pressed="${k === me.table}"><span class="sw tb tb-${k}"><i></i></span><span>${t('table_' + k)}</span></button>`).join('');
+  return `<h3 class="swh">${t('tableT')}</h3><div class="swatches">${tables}</div><h3 class="swh">${t('deckT')}</h3><div class="swatches">${decks}</div>`;
+}
+
+/* ---------- replay: step through a hand trick by trick ---------- */
+// 'now' is this hand so far: only tricks everyone has already seen. 'prev' is the last finished hand,
+// which may also show every player's cards, since that hand is over.
+const rp = { w: 'prev', i: 0, shown: null };
+function rpData(w) {
+  if (!S) return null;
+  if (w === 'prev') return S.prev;
+  return S.tricks && { tricks: S.tricks, deal: null, names: S.seats.map(p => p.name), trump: S.trump, trumpCard: S.trumpCard, dealer: S.dealer, revokes: [], live: true };
+}
+function replay(w, i) {
+  if (!rpData(w) || (w === 'now' && !S.tricks.length)) { w = w === 'now' ? 'prev' : 'now'; i = undefined; }
+  const P = rpData(w); if (!P || !P.tricks.length) return toast(t('rpNone'));
+  rp.w = w; rp.i = i ?? P.tricks.length; rp.shown = null;
+  openSheet('', 'replay'); drawReplay();
+}
+function step(d) { const P = rpData(rp.w); if (!P) return; const lo = P.deal ? 0 : 1, n = Math.max(lo, Math.min(P.tricks.length, rp.i + d)); if (n !== rp.i) { rp.i = n; drawReplay(); snd('lift'); } }
+function drawReplay(before) {
+  if (!S || !sheet.open || sheet.dataset.kind !== 'replay') return;
+  let P = rpData(rp.w);
+  if (!P && rp.w === 'now') { rp.w = 'prev'; P = rpData('prev'); }
+  if (P && rp.w === 'now' && !P.tricks.length && S.prev) { rp.w = 'prev'; rp.i = 0; P = S.prev; } // a new hand has just begun
+  if (!P || !P.tricks.length) return closeSheet();
+  if (rp.w === 'now' && before?.tricks && rp.i === before.tricks.length && P.tricks.length > rp.i) rp.i = P.tricks.length; // watching live: follow along
+  const N = P.tricks.length, lo = P.deal ? 0 : 1; rp.i = Math.max(lo, Math.min(N, rp.i));
+  const k = rp.i, x = k ? P.tricks[k - 1] : null, us = teamOf(S.you), nm = i => esc(P.names[i] ?? '');
+  const id = `${rp.w}:${P.no ?? S.handNo}:${k}`, tabsOn = !!(S.prev && S.tricks?.length && S.phase !== 'handEnd');
+  if (before && rp.shown === `${id}:${N}:${tabsOn}`) return; // nothing new to draw
+  const fresh = !rp.shown?.startsWith(id + ':'); rp.shown = `${id}:${N}:${tabsOn}`;
+  let a = 0, b = 0; for (const q of P.tricks.slice(0, k)) if (q.w >= 0) teamOf(q.w) === us ? a += q.p : b += q.p;
+  const totals = !P.live || S.opts.count;
+  const seats = [0, 1, 2, 3].map(r => {
+    const seat = (S.you + r) & 3, o = x ? (seat - x.l + 4) & 3 : -1, c = x && o < x.c.length ? x.c[o] : -1;
+    const rev = c >= 0 && P.revokes.some(v => v.seat === seat && v.c === c);
+    return `<div class="rp-s r${r} k${r & 1} ${x && x.w === seat ? 'w' : ''}" style="--o:${o}"><div class="rp-c ${c < 0 ? 'empty' : ''}">${c >= 0 ? `${cardSVG(c)}<i>${o + 1}</i>${rev ? `<em>${t('rpRev')}</em>` : ''}` : ''}</div><span>${seat === S.you ? t('you') : nm(seat)}</span></div>`;
+  }).join('');
+  const line = !x ? t(P.dealer === S.you ? 'rpDealYou' : 'rpDeal', { n: nm(P.dealer), c: cardName(P.trumpCard), s: t(SUITS[P.trump]) })
+    : x.w < 0 ? t('rpStop', { n: P.caller === S.you ? t('you') : nm(P.caller) })
+      : `${t(x.w === S.you ? 'rpTookYou' : 'rpTook', { n: nm(x.w), p: x.p })}${totals ? ` ${t('points', { a, b })}.` : ''}`;
+  let hands = '';
+  if (P.deal) {
+    const gone = new Set(P.tricks.slice(0, Math.max(0, k - 1)).flatMap(q => q.c)), now = new Set(x ? x.c : []);
+    hands = `<div class="rp-h"><h3>${t('rpHands')}</h3>${[0, 2, 1, 3].map(r => { const seat = (S.you + r) & 3;
+      return `<div class="row k${r & 1}"><b>${seat === S.you ? t('you') : nm(seat)}</b><div>${P.deal[seat].filter(c => !gone.has(c)).map(c => `<span class="${now.has(c) ? 'go' : ''}">${cardSVG(c)}</span>`).join('')}</div></div>`; }).join('')}${x ? `<small>${t('rpHandsS')}</small>` : ''}</div>`;
+  }
+  const tabs = tabsOn ? `<div class="seg rp-tabs" role="group">${['prev', 'now'].map(w => `<button data-a="rpTab" data-w="${w}" aria-pressed="${w === rp.w}">${t(w === 'prev' ? 'rpPrev' : 'rpNow')}</button>`).join('')}</div>` : '';
+  const dots = Array.from({ length: N - lo + 1 }, (_, j) => j + lo).map(j => `<button data-a="rpGo" data-i="${j}" aria-label="${j ? t('rpGo', { k: j }) : t('rpDealH')}" aria-current="${j === k}"><span class="${j ? '' : 'd0'}"></span></button>`).join('');
+  sheet.firstChild.innerHTML = `<h2>${t('replay')}</h2>${tabs}
+    <div class="rp ${fresh ? '' : 'still'}"><div class="rp-a">
+      <div class="rp-head"><b>${k ? t('rpTrick', { k, n: 10 }) : t('rpDealH')}</b><span class="tr">${suitSVG(P.trump)}${t('trump')}</span></div>
+      <div class="rp-t" data-swipe>${suitSVG(P.trump)}${seats}</div>
+      <p class="rp-line" aria-live="polite">${line}</p>
+      <div class="rp-nav"><button class="round" data-a="rpStep" data-d="-1" aria-label="${t('rpBack')}" ${k <= lo ? 'disabled' : ''}>${icon('back')}</button><div class="rp-dots">${dots}</div><button class="round" data-a="rpStep" data-d="1" aria-label="${t('rpNext')}" ${k >= N ? 'disabled' : ''}>${icon('fwd')}</button></div>
+    </div>${hands}</div>
+    <button class="btn main" data-a="close">${t('done')}</button>`;
+}
+sheet.addEventListener('pointerdown', e => { const z = e.target.closest('[data-swipe]'); if (z) rp.sx = e.clientX; else rp.sx = null; });
+sheet.addEventListener('pointerup', e => { if (rp.sx == null || sheet.dataset.kind !== 'replay') return; const dx = e.clientX - rp.sx; rp.sx = null; if (Math.abs(dx) > 40) step(dx < 0 ? 1 : -1); });
+addEventListener('keydown', e => { if (sheet.open && sheet.dataset.kind === 'replay' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); step(e.key === 'ArrowLeft' ? -1 : 1); } });
+
 /* ---------- sheets ---------- */
 let installEvt = null; addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
 const standalone = () => matchMedia('(display-mode:standalone)').matches || navigator.standalone;
 function settingsSheet() {
   const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1), and = /Android/.test(navigator.userAgent);
   const inGame = S && S.phase !== 'lobby';
-  openSheet(`<h2>${t('settings')}</h2><div class="opts">
-    ${optRow(t('look'), '', seg('me.look', me.look, [['night', t('lookNight')], ['tile', t('lookTile')]]))}
+  openSheet(`<h2>${t('settings')}</h2>${themes()}<div class="opts">
     ${optRow(t('sound'), '', seg('me.sound', me.sound, [[false, t('off')], [true, t('yes')]]))}
     ${optRow(t('oneTap'), t('oneTapS'), seg('me.oneTap', me.oneTap, [[false, t('off')], [true, t('yes')]]))}
     ${optRow(t('letters'), '', seg('me.letters', me.letters, [['KQJ', 'K Q J'], ['RDV', 'R D V']]))}
     ${optRow(t('lang'), '', seg('me.lang', me.lang, [['en', 'English'], ['pt', 'Português']]))}</div>
     ${standalone() || !(ios || and || installEvt) ? '' : `<h3>${t('install')}</h3>${installEvt ? `<button class="btn" data-a="install">${t('installBtn')}</button>` : `<p>${t(ios ? 'installIOS' : 'installAnd')}</p>`}`}
     <div class="stack" style="margin-top:18px">
-    ${inGame ? `<button class="btn" data-a="last">${t('last')}</button>${S.solo ? '' : `<button class="btn" data-a="inviteAny">${t('invite')}</button>`}${S.you === S.host ? `<button class="btn" data-a="options">${t('tableOpts')}</button>` : ''}<button class="btn" data-a="rules">${t('rules')}</button><button class="btn warn" data-a="askLeave">${t('leave')}</button>` : ''}
+    ${inGame ? `<button class="btn" data-a="last">${t('last')}</button>${S.prev ? `<button class="btn" data-a="replay">${t('replayLast')}</button>` : ''}${S.solo ? '' : `<button class="btn" data-a="inviteAny">${t('invite')}</button>`}${S.you === S.host ? `<button class="btn" data-a="options">${t('tableOpts')}</button>` : ''}<button class="btn" data-a="rules">${t('rules')}</button><button class="btn warn" data-a="askLeave">${t('leave')}</button>` : ''}
     <button class="btn main" data-a="close">${t('done')}</button></div>`);
 }
 function inviteSheet(seat) {
@@ -558,9 +630,14 @@ const ACT = {
   askCall() { if (S.phase === 'play' || S.phase === 'trick') openSheet(`<h2>${t('callQ')}</h2><p>${t('callS')}</p><div class="stack" style="margin-top:14px"><button class="btn main" data-a="call">${t('call')}</button><button class="btn" data-a="close">${t('stay')}</button></div>`); },
   call() { closeSheet(); send({ t: 'renuncia' }); },
   last() {
+    if (S.tricks) { if (!S.tricks.length) return toast(t('noLast')); return replay('now'); }
     if (!S.last) return toast(t('noLast'));
     openSheet(`<h2>${t('last')}</h2><div class="lastcards">${S.last.cards.map((c, i) => { const s = (S.last.leader + i) & 3; return `<div class="${s === S.last.winner ? 'w' : ''}">${cardSVG(c)}<span>${esc(S.seats[s].name)}</span></div>`; }).join('')}</div><p style="margin:14px 0">${t('lastBy', { n: esc(S.seats[S.last.winner].name), p: S.last.pts })}</p><button class="btn main" data-a="close">${t('done')}</button>`);
   },
+  replay() { replay('prev', 0); },
+  rpTab(b) { replay(b.dataset.w); },
+  rpGo(b) { rp.i = +b.dataset.i; drawReplay(); },
+  rpStep(b) { step(+b.dataset.d); },
   async install() { closeSheet(); installEvt?.prompt(); installEvt = null; },
 };
 addEventListener('click', e => {
