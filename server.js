@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import qrcode from 'qrcode-generator';
 import { Room } from './shared/room.js';
+import { vapidKeys, sendPush, cleanSub } from './push.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 3000;
@@ -28,7 +29,8 @@ function wire(code) {
       const ws = p?.token && conns.get(`${code}:${p.token}`);
       if (ws?.readyState === 1) ws.send(JSON.stringify(m));
     },
-    onChange: saveSoon,
+    onChange: r => { saveSoon(); nudge(r); },
+    canPing: p => subs.has(p.token),
   };
 }
 
@@ -48,11 +50,46 @@ try {
   console.log(`restored ${rooms.size} table(s)`);
 } catch { /* first run */ }
 
+/* ---------- turn pings ---------- */
+// Each phone that switched them on in Settings: its player token -> its push subscription and language.
+const VAPID = vapidKeys(DATA);
+const subs = new Map();
+const subsFile = path.join(DATA, 'push.json');
+try { for (const [k, v] of JSON.parse(fs.readFileSync(subsFile, 'utf8'))) subs.set(k, v); } catch { /* none yet */ }
+let subsT = null;
+function saveSubs() {
+  clearTimeout(subsT);
+  subsT = setTimeout(() => { try { fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(subsFile + '.tmp', JSON.stringify([...subs])); fs.renameSync(subsFile + '.tmp', subsFile); } catch (e) { console.error('push save failed:', e.message); } }, 500);
+}
+let site = process.env.VAPID_SUBJECT || (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : '');
+const pinged = new Map(); // table code -> the turn already pinged
+const PING = {
+  en: (c, n) => `Your turn at table ${c}.${n ? ` A bot plays for you in ${n} seconds.` : ''}`,
+  pt: (c, n) => `É a tua vez na mesa ${c}.${n ? ` Um bot joga por ti daqui a ${n} segundos.` : ''}`,
+};
+// Ping whoever is up, once per turn, if they are away: app in the background, or just dropped off.
+function nudge(room) {
+  const s = room.s;
+  if (s.phase !== 'play' || s.turn < 0) return;
+  const p = s.seats[s.turn], sub = p && !p.bot && subs.get(p.token);
+  if (!sub) return;
+  const away = p.on ? conns.get(`${room.code}:${p.token}`)?.away : !p.missed && s.deadline > 0;
+  const key = `${s.handNo}:${s.played.length}:${s.turn}`;
+  if (!away || pinged.get(room.code) === key) return;
+  pinged.set(room.code, key);
+  const n = s.deadline > 0 ? Math.round(s.deadline / 1000) : 0;
+  const data = { title: 'Sueca', body: (PING[sub.lang] || PING.en)(room.code, n), url: `/t/${room.code}`, tag: `turn-${room.code}` };
+  sendPush(sub.sub, data, { keys: VAPID, subject: site || 'mailto:sueca@example.com', ttl: Math.max(30, n + 10), topic: `turn${room.code}` }).then(code => {
+    if (code === 404 || code === 410) { if (subs.get(p.token) === sub) { subs.delete(p.token); saveSubs(); } }
+    else if (code < 200 || code > 299) console.error(`turn ping not delivered (${code || 'no answer'})`);
+  });
+}
+
 setInterval(() => {
   const now = Date.now();
   for (const [c, r] of rooms) {
     const idle = now - r.s.touched;
-    if (!r.anyLive() && idle > (r.s.phase === 'lobby' ? 2 : 24) * 3600e3) { clearTimeout(r.timer); rooms.delete(c); saveSoon(); }
+    if (!r.anyLive() && idle > (r.s.phase === 'lobby' ? 2 : 24) * 3600e3) { clearTimeout(r.timer); rooms.delete(c); pinged.delete(c); saveSoon(); }
   }
 }, 300e3).unref();
 
@@ -80,6 +117,7 @@ const server = http.createServer((req, res) => {
   if (p === '/health') return out(200, 'application/json', JSON.stringify({ ok: true, tables: rooms.size, players: conns.size }));
   if (p === '/check') p = '/check.html';
   const origin = `${/^(localhost|127\.)/.test(req.headers.host || '') ? 'http' : 'https'}://${String(req.headers.host || '').replace(/[^\w.:-]/g, '')}`;
+  if (p === '/push.json') { if (!site && origin.startsWith('https://')) site = origin; return out(200, 'application/json', JSON.stringify({ key: VAPID.pub }), { 'Cache-Control': 'no-cache' }); }
   const qr = p.match(/^\/qr\/([A-Z]{5})\.svg$/);
   if (qr) {
     const q = qrcode(0, 'M'); q.addData(`${origin}/t/${qr[1]}${/^[0-3]$/.test(url.searchParams.get('s') || '') ? `?s=${url.searchParams.get('s')}` : ''}`); q.make();
@@ -154,6 +192,13 @@ wss.on('connection', (ws, req) => {
     if (m.t === 'leave') { leave(true); return say({ t: 'left' }); }
     const i = seat();
     if (i >= 0 && m.t === 'ice') return say({ t: 'ice', ice: iceFor(token) });
+    if (m.t === 'vis') { ws.away = !!m.h; if (i >= 0) nudge(room); return; }
+    if (m.t === 'push') { // switched on or off in Settings on this phone
+      const sub = m.sub === null ? null : cleanSub(m.sub);
+      if (sub) subs.set(token, { sub, lang: m.lang === 'pt' ? 'pt' : 'en', at: Date.now() }); else if (m.sub === null) subs.delete(token); else return;
+      if (subs.size > 20000) subs.delete(subs.keys().next().value);
+      saveSubs(); return;
+    }
     if (i >= 0) room.handle(i, m);
   });
   ws.on('close', () => { clearInterval(refill); leave(false); });

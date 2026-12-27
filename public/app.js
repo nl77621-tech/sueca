@@ -14,7 +14,7 @@ const store = {
   set(k, v) { try { v === null ? localStorage.removeItem('sueca.' + k) : localStorage.setItem('sueca.' + k, JSON.stringify(v)); } catch { /* private mode */ } },
 };
 const uid = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
-const me = Object.assign({ name: '', av: Math.floor(Math.random() * 8), token: uid(), lang: /^pt/i.test(navigator.language) ? 'pt' : 'en', sound: true, letters: 'KQJ', oneTap: false, look: 'night' }, store.get('me', {}));
+const me = Object.assign({ name: '', av: Math.floor(Math.random() * 8), token: uid(), lang: /^pt/i.test(navigator.language) ? 'pt' : 'en', sound: true, letters: 'KQJ', oneTap: false, look: 'night', ping: false }, store.get('me', {}));
 const saveMe = () => store.set('me', me);
 // Themes: a table (the whole screen) and a deck, each saved on this phone. The old Look setting becomes one of each.
 const TABLES = ['night', 'tasca', 'tile'];
@@ -78,6 +78,56 @@ document.addEventListener('visibilitychange', () => {
   if (wantOpen && ws?.readyState === 1) { ws.seen = Math.min(ws.seen, Date.now() - 14000); ws.send('{"t":"ping"}'); setTimeout(() => { if (ws && Date.now() - ws.seen > 14000) { const w = ws; w.onclose(); w.close(); } }, 2500); }
   else if (wantOpen && !ws) { tries = 0; connect(); }
 });
+// Tell the table when this phone goes to the background, so a turn ping can go out. Clear old pings on the way back.
+document.addEventListener('visibilitychange', () => {
+  if (!solo && ws?.readyState === 1) ws.send(JSON.stringify({ t: 'vis', h: document.hidden }));
+  if (!document.hidden) navigator.serviceWorker?.getRegistration().then(r => r?.getNotifications?.()).then(ns => ns?.forEach(n => n.close())).catch(() => {});
+});
+
+/* ---------- turn pings (web push) ---------- */
+const pushOK = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const isIOS = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const pingOn = () => me.ping && pushOK() && Notification.permission === 'granted';
+const b64u = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+async function pushSub(make) {
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  const { key } = await (await fetch('/push.json')).json();
+  if (sub && sub.options?.applicationServerKey && b64u(sub.options.applicationServerKey) !== key) { await sub.unsubscribe(); sub = null; }
+  if (!sub && make) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(atob(key.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)) });
+  return sub;
+}
+// The table remembers this phone's choice. Sent when you sit down and whenever you change it.
+async function tellPush() {
+  if (solo || !session) return;
+  let sub = null;
+  if (pingOn()) { try { sub = (await pushSub(true))?.toJSON() || null; } catch { /* asked again next time */ } }
+  if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'push', sub, lang: me.lang }));
+}
+async function setPing(on) {
+  me.pingAsked = true;
+  if (on) {
+    const perm = await Notification.requestPermission(); // straight from the tap, before anything else, or iPhone ignores it
+    let ok = perm === 'granted';
+    if (ok) { try { ok = !!(await pushSub(true)); } catch { ok = false; } }
+    me.ping = ok; saveMe();
+    toast(t(ok ? 'pingDone' : perm === 'granted' ? 'pingFail' : 'pingDenied'));
+  } else {
+    me.ping = false; saveMe();
+    try { await (await pushSub(false))?.unsubscribe(); } catch { /* already gone */ }
+  }
+  if (sheet.open && sheet.dataset.kind === 'settings') settingsSheet();
+  if (S && S.phase === 'lobby') lobby();
+  tellPush();
+}
+function pingRow() {
+  if (!pushOK()) return isIOS() && !standalone() ? optRow(t('ping'), t('pingIOS'), '') : '';
+  const denied = Notification.permission === 'denied';
+  return optRow(t('ping'), t(denied ? 'pingBlocked' : 'pingS'), seg('me.ping', pingOn(), [[false, t('off')], [true, t('yes')]], denied && !me.ping));
+}
+// Asked once, at an online table, in the app opened from the home screen.
+const pingAsk = () => !S?.solo && pushOK() && standalone() && !me.ping && !me.pingAsked && Notification.permission === 'default';
+
 function send(m) {
   if (solo) { solo.handle(solo.s.host, m); return true; }
   if (ws?.readyState !== 1) { if (wantOpen && !ws) { tries = 0; connect(); } return false; }
@@ -142,6 +192,7 @@ function lobby() {
     <div class="round-table">${pos.map(([x, y], r) => { const i = (S.you + r) & 3, p = S.seats[i];
       return `<button class="chair k${r & 1} ${p ? '' : 'empty'} ${r ? '' : 'me'} ${p && !p.on ? 'off' : ''}" style="left:${x}%;top:${y}%" data-a="sitAt" data-i="${i}"><div class="face" data-face="${i}">${p ? avatarSVG(p.av, p.name) : icon('plus')}</div><span>${p ? esc(p.name) : t('empty')}</span></button>`; }).join('')}</div>
     <p class="note" style="margin:0 0 18px">${t(host ? 'partnersHost' : 'partners')}</p>
+    ${pingAsk() ? `<div class="talk"><div><b>${t('pingQ')}</b><small>${t('pingQS')}</small></div><button class="tb on" data-a="pingYes">${t('pingYes')}</button><button class="tb" data-a="pingNo">${t('notNow')}</button></div>` : ''}
     <div class="talk"><div><b>${t('talk')}</b><small>${t('talkS')}</small></div>${['mic', 'cam'].map(k => `<button class="tb ${rtc.media[k] ? 'on' : ''}" data-a="${k}" aria-pressed="${rtc.media[k]}">${icon(rtc.media[k] ? k : k + 'off')}${t(k)}</button>`).join('')}</div>`}
     <div class="opts">
       ${optRow(t('level'), '', seg('level', o.level, [['easy', t('easy')], ['normal', t('normal')], ['hard', t('hard')]], dis))}
@@ -225,6 +276,7 @@ function onState(n) {
   const p = S; S = n;
   if (!S.solo) {
     if (session?.code !== S.code) { session = { code: S.code }; store.set('session', session); }
+    if (!p || p.code !== S.code) tellPush();
     if (location.pathname !== '/t/' + S.code) history.replaceState(null, '', '/t/' + S.code);
     rtc.sync(S.you, S.seats);
     if (p && p.code === S.code && p.you === S.you) S.seats.forEach((x, i) => {
@@ -573,17 +625,18 @@ addEventListener('keydown', e => { if (sheet.open && sheet.dataset.kind === 'rep
 let installEvt = null; addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
 const standalone = () => matchMedia('(display-mode:standalone)').matches || navigator.standalone;
 function settingsSheet() {
-  const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1), and = /Android/.test(navigator.userAgent);
+  const ios = isIOS(), and = /Android/.test(navigator.userAgent);
   const inGame = S && S.phase !== 'lobby';
   openSheet(`<h2>${t('settings')}</h2>${themes()}<div class="opts">
     ${optRow(t('sound'), '', seg('me.sound', me.sound, [[false, t('off')], [true, t('yes')]]))}
     ${optRow(t('oneTap'), t('oneTapS'), seg('me.oneTap', me.oneTap, [[false, t('off')], [true, t('yes')]]))}
+    ${pingRow()}
     ${optRow(t('letters'), '', seg('me.letters', me.letters, [['KQJ', 'K Q J'], ['RDV', 'R D V']]))}
     ${optRow(t('lang'), '', seg('me.lang', me.lang, [['en', 'English'], ['pt', 'Português']]))}</div>
     ${standalone() || !(ios || and || installEvt) ? '' : `<h3>${t('install')}</h3>${installEvt ? `<button class="btn" data-a="install">${t('installBtn')}</button>` : `<p>${t(ios ? 'installIOS' : 'installAnd')}</p>`}`}
     <div class="stack" style="margin-top:18px">
     ${inGame ? `<button class="btn" data-a="last">${t('last')}</button>${S.prev ? `<button class="btn" data-a="replay">${t('replayLast')}</button>` : ''}${S.solo ? '' : `<button class="btn" data-a="inviteAny">${t('invite')}</button>`}${S.you === S.host ? `<button class="btn" data-a="options">${t('tableOpts')}</button>` : ''}<button class="btn" data-a="rules">${t('rules')}</button><button class="btn warn" data-a="askLeave">${t('leave')}</button>` : ''}
-    <button class="btn main" data-a="close">${t('done')}</button></div>`);
+    <button class="btn main" data-a="close">${t('done')}</button></div>`, 'settings');
 }
 function inviteSheet(seat) {
   if (!S || S.solo) return;
@@ -639,13 +692,16 @@ const ACT = {
   rpGo(b) { rp.i = +b.dataset.i; drawReplay(); },
   rpStep(b) { step(+b.dataset.d); },
   async install() { closeSheet(); installEvt?.prompt(); installEvt = null; },
+  pingYes() { setPing(true); }, pingNo() { me.pingAsked = true; saveMe(); if (S) lobby(); },
 };
 addEventListener('click', e => {
   const b = e.target.closest('[data-a],[data-seg]'); if (!b || b.disabled) return;
   if (b.dataset.seg) {
     const k = b.dataset.seg, v = JSON.parse(b.dataset.v);
     if (!k.startsWith('me.')) { b.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); return send({ t: 'opts', opts: { [k]: v } }); }
+    if (k === 'me.ping') return setPing(v);
     me[k.slice(3)] = v; saveMe(); setLang(me.lang); setSound(me.sound); setLetters(me.letters); applyLook(); settingsSheet();
+    if (k === 'me.lang') tellPush(); // pings come in your language
     if (S && S.phase !== 'lobby') { show('game'); measure(); els.forEach(o => { o.el.querySelector('.b').innerHTML = backSVG(); }); $('#seats').innerHTML = ''; els.forEach((o, c) => { o.el.querySelector('.f').innerHTML = cardSVG(c); }); $('#tools').h = ''; render(S); } else if (S) lobby(); else { const n = $('#nm').value; home(); $('#nm').value = n; }
     return;
   }

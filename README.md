@@ -16,6 +16,7 @@ npm test
 
 - `public/night.css`: the dark 3D look. `app.css` alone is the Portuguese tile look
 - `public/signals.js`: the traditional hand signals, drawn and animated. The table option is off, partner only, or everyone
+- `push.js`: turn pings (web push), with no extra packages. Players switch them on in Settings; they are off by default. The keys are made on first start and kept in `DATA_DIR` (`vapid.json`), or set `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`. On iPhone they work once the game is added to the Home Screen (iOS 16.4 or later)
 - `relay/`: voice and video relay (coturn), a second Railway service reached over a TCP proxy
 
 Voice and video go straight between phones when they can, and through the relay when they can't. The game needs `TURN_URL` (such as `turn:host:port?transport=tcp`) and the same `TURN_SECRET` as the relay. Open `/check` on any phone to test both routes.

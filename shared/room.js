@@ -17,8 +17,9 @@ const cleanName = n => String(n ?? '').replace(/[\u0000-\u001f\u007f\u200b-\u200
 const cleanAv = a => Number.isInteger(a) && a >= 0 && a < 8 ? a : 0;
 
 export class Room {
-  constructor({ code, send, onChange, timeScale = 1 }) {
+  constructor({ code, send, onChange, canPing, timeScale = 1 }) {
     this.code = code; this.send = send || (() => {}); this.onChange = onChange || (() => {});
+    this.canPing = canPing || (() => false); // does this player get a ping when it's their turn
     this.k = timeScale; this.timer = null; this.cid = 0;
     this.s = {
       phase: 'lobby', host: -1, opts: { ...DEFAULT_OPTS },
@@ -44,7 +45,7 @@ export class Room {
     }
     const p = s.seats[i];
     if (s.phase === 'handEnd' && !this.anyLive()) s.endAt = Math.max(s.endAt || 0, Date.now() + 10000); // time to read the result
-    p.on = true; p.left = 0; p.hold = 0; p.cid = ++this.cid; p.mic = false; p.cam = false;
+    p.on = true; p.left = 0; p.hold = 0; p.missed = false; p.cid = ++this.cid; p.mic = false; p.cam = false;
     if (s.host < 0 || !this.isLive(s.host)) s.host = i;
     this.update();
     return i;
@@ -272,13 +273,19 @@ export class Room {
     }
     if (s.phase === 'trick') return go((s.trickNo === 9 ? 2100 : 1700) * quick, () => this.clearTrick());
     const p = s.seats[s.turn], seat = s.turn;
-    const auto = () => { if (s.phase === 'play' && s.turn === seat) this.play(seat, botPick(this.view(seat), s.opts.level), true); };
+    const auto = () => { if (s.phase === 'play' && s.turn === seat) { if (!p.bot && !p.on) p.missed = true; this.play(seat, botPick(this.view(seat), s.opts.level), true); } };
     const listening = ['partner', 'open'].includes(s.opts.signals) && this.isLive((seat + 2) & 3); // leave partner time to signal
     if (p.bot) return go((listening ? 2300 + Math.random() * 500 : 750 + Math.random() * 650) * quick, auto);
     const hold = (p.hold || 0) - Date.now();
-    if (!p.on) return go(Math.max(900, GRACE - (Date.now() - p.left), hold), auto);
+    s.turnKey === `${s.handNo}:${s.played.length}` || (s.turnKey = `${s.handNo}:${s.played.length}`, s.turnAt = Date.now());
+    if (!p.on) {
+      // Away with turn pings on: the ping goes out, and the first turn waits as long as the clock would. Miss it and the bot carries on.
+      const ping = this.canPing(p) && !p.missed ? (s.opts.clock || 60) * 1000 - (Date.now() - s.turnAt) : 0;
+      const wait = Math.max(900, GRACE - (Date.now() - p.left), hold, ping);
+      if (ping > 0) s.deadline = wait;
+      return go(wait, auto);
+    }
     if (s.opts.clock && !this.solo) {
-      s.turnKey === `${s.handNo}:${s.played.length}` || (s.turnKey = `${s.handNo}:${s.played.length}`, s.turnAt = Date.now());
       const left = Math.max(1500, s.opts.clock * 1000 - (Date.now() - s.turnAt), hold);
       s.deadline = left; go(left, auto);
     }

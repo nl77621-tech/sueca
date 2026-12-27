@@ -178,3 +178,21 @@ test('replay: tables saved by the older version still load', () => {
   const { r } = table(); const d = JSON.parse(JSON.stringify(r)); delete d.s.tricks; delete d.s.prev; delete d.s.dealt;
   const q = Room.restore(d, {}); assert.deepEqual(q.s.tricks, []); assert.equal(q.snapshot(0).prev, null); clearTimeout(q.timer);
 });
+
+test('away with turn pings on: one patient turn, then the bot carries on', () => {
+  const real = globalThis.setTimeout; const timers = [];
+  globalThis.setTimeout = (f, n) => { timers.push([f, n]); return real(() => {}, 0); };
+  try {
+    const r = new Room({ code: 'T', canPing: p => p.token === 'a' }); r.join({ name: 'A', token: 'a' }); r.join({ name: 'B', token: 'b' });
+    r.handle(0, { t: 'opts', opts: { clock: 30 } }); r.handle(0, { t: 'start' });
+    const s = r.s; s.phase = 'play'; s.turn = 0; s.trick = []; s.leader = 0;
+    r.drop(0); const [f, ms] = timers.at(-1);
+    assert.ok(ms > 25000 && ms <= 30000, `waited ${ms}`); assert.equal(s.deadline, ms); // the table's own turn time, not 20 s
+    f(); assert.equal(s.seats[0].missed, true); // nobody came: the bot played for A
+    s.seats[0].left = Date.now() - 60000; s.turn = 0; s.trick = []; s.leader = 0; r.arm(); assert.ok(timers.at(-1)[1] < 1000); // and keeps going without waiting again
+    r.join({ token: 'a' }); assert.equal(s.seats[0].missed, false); // back: the next absence gets its ping again
+    // someone without pings keeps the old 20 s
+    s.turn = 2; r.drop(2); assert.ok(timers.at(-1)[1] <= 20000);
+    clearTimeout(r.timer);
+  } finally { globalThis.setTimeout = real; }
+});
