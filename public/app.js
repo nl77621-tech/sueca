@@ -238,7 +238,7 @@ function measure() {
   tb.left = (land ? W * .1 : 26) + sl + 'px'; tb.right = (land ? W * .1 : 26) + sr + 'px'; tb.top = tT + 'px'; tb.height = tB - tT + 'px'; b.style.setProperty('--cy', cy + 'px'); b.style.setProperty('--iw', Math.min(W, tB - tT) * .36 + 'px');
   b.classList.toggle('land', land); b.style.setProperty('--cw', w + 'px');
   $('#sig').style.bottom = (land ? sb + 10 : H - handY + h / 2 + 70) + 'px'; $('#sig').style.right = land ? sr + 112 + 'px' : '';
-  { const c = $('#coach').style; c.bottom = Math.max(sb, 6) + 'px'; c.width = Math.min(land ? W * .5 : W - 16, 520) + 'px'; }
+  { const c = $('#coach').style; c.bottom = Math.max(sb, 6) + 'px'; c.width = Math.min(land ? W - sl - sr - 230 : W - 16, 540) + 'px'; }
   document.documentElement.style.setProperty('--tb', H - handY + h / 2 + dock + 24 + 'px');
   const d = $('#dock').style;
   if (land) { d.left = sl + 14 + 'px'; d.width = Math.max(120, W * .17) + 'px'; d.top = H - sb - 62 + 'px'; $('#tools').style.cssText = `position:fixed;right:${sr + 10}px;bottom:${sb + 10}px;display:grid;grid-template-columns:auto auto`; }
@@ -453,13 +453,19 @@ const spoken = cardName;
 function reason(a) {
   const nm = i => esc(S.seats[i].name), su = x => t(SUITS[x]);
   const v = { c: spoken(a.c), s: su(a.s), p: a.p, mate: nm(a.mate), pot: a.pot, top: a.top === undefined ? '' : spoken(a.top), save: a.save === undefined ? '' : spoken(a.save), led: a.led === undefined ? '' : su(a.led), foes: (a.foes || []).map(nm).join(` ${t('andOr')} `), foe: a.foe === undefined ? '' : nm(a.foe) };
-  return `${t('w_' + a.k, v)}${a.tip ? ` ${t('tip_' + a.tip, v)}` : ''}`;
+  return `${t('w_' + a.k, v)}${a.tip ? `<span class="more"> ${t('tip_' + a.tip, v)}</span>` : ''}`;
 }
 function drawCoach() {
   const e = $('#coach'), k = turnKey(), on = k && tip.at === k && tip.hide !== k;
   const html = !k || !$('#over').hidden ? '' : on ? `<div class="tipbox"><i>${icon('bulb')}</i><p><b>${t('advice', { c: spoken(tip.a.c) })}</b> ${reason(tip.a)}</p><button data-a="coachHide" aria-label="${t('close')}">${icon('x')}</button></div>`
     : tip.wait === k ? `<div class="pill">${icon('bulb')}${t('thinking')}</div>` : me.coach !== 'off' ? `<button class="pill" data-a="coachAsk">${icon('bulb')}${t('adviseMe')}</button>` : '';
   if (e.h !== html) e.innerHTML = e.h = html; e.hidden = !html;
+  if (on) { // never cover the numbers on the cards: smaller type first, then drop the extra tip
+    const x = e.firstChild, more = x.querySelector('.more'), tall = () => e.offsetTop < G.handY - G.h / 2 + (G.land ? 30 : 32);
+    x.classList.remove('sm'); if (more) more.hidden = false;
+    if (tall()) x.classList.add('sm');
+    if (tall() && more) { more.hidden = true; x.classList.remove('sm'); if (tall()) x.classList.add('sm'); }
+  }
   els.forEach((o, c) => o.el.classList.toggle('tip', !!on && c === tip.a.c));
 }
 
