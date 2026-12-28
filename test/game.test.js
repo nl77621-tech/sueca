@@ -268,3 +268,73 @@ test('pause freezes everything, and every clock picks up where it stopped', () =
     at += 900000; const left = armed(() => r.handle(0, { t: 'resume' }))[1]; assert.ok(left >= 2000 && left < 4300);
   } finally { globalThis.setTimeout = real; Date.now = now; }
 });
+
+/* ---------- tournaments ---------- */
+import { Tour, knockout, roundRobin, standings, slots } from '../shared/tourney.js';
+test('brackets: every size from 2 to 32 gives one champion and no team meets a bye twice', () => {
+  assert.deepEqual(slots(8), [1, 8, 4, 5, 2, 7, 3, 6]);
+  for (let n = 2; n <= 32; n++) {
+    const ms = knockout([...Array(n).keys()].map(i => i + 1)); const first = ms.filter(m => m.r === 0);
+    assert.ok(first.every(m => m.a !== null || m.b !== null)); assert.equal(first.flatMap(m => [m.a, m.b]).filter(x => x !== null).length, n);
+    assert.equal(ms.filter(m => m.r > 0 || (m.a !== null && m.b !== null)).length, n - 1);
+  }
+  for (let n = 2; n <= 8; n++) {
+    const ms = roundRobin([...Array(n).keys()]), pairs = new Set(ms.map(m => [m.a, m.b].sort().join()));
+    assert.equal(ms.length, n * (n - 1) / 2); assert.equal(pairs.size, ms.length);
+    for (let r = 0; r < n; r++) { const t = ms.filter(m => m.r === r).flatMap(m => [m.a, m.b]); assert.equal(new Set(t).size, t.length); }
+  }
+});
+test('standings: rounds, then game difference, then games won, then the match between them', () => {
+  const m = (a, b, win, g) => ({ a, b, win, g, st: 'done' });
+  assert.deepEqual(standings([{ id: 1 }, { id: 2 }, { id: 3 }], [m(1, 2, 1, [4, 3]), m(2, 3, 2, [4, 0]), m(3, 1, 3, [4, 3])]).map(r => r.id), [2, 1, 3]);
+  assert.equal(standings([{ id: 1 }, { id: 2 }], [m(1, 2, 2, [2, 4])])[0].id, 2);
+});
+function tourney(n, opts = {}) {
+  const real = globalThis.setTimeout; const open = new Map(), sent = [], soon = []; let c = 0;
+  const T = new Tour({ code: 'TTTTT', hooks: { send: (k, m) => sent.push([k, m]), open: (m, seats) => { const code = 'R' + c++; open.set(code, { m, seats }); return code; }, close: x => open.delete(x), soon: x => soon.push(...x) } });
+  T.arm = () => {}; for (let i = 0; i < n; i++) T.join({ name: 'P' + i, token: 'k' + i }); T.handle('k0', { k: 'opts', opts });
+  const go = () => { T.s.matches.forEach(m => { if (m.st === 'soon') m.at = 0; }); T.tick(); };
+  const all = pick => { let guard = 0; while (T.s.phase === 'running' && guard++ < 200) { go(); for (const [code, x] of [...open]) { open.delete(code); const side = pick(x); T.result(x.m.id, side, side ? [0, 1] : [1, 0], side ? [2, 4] : [4, 1]); } } };
+  void real; return { T, open, sent, soon, go, all };
+}
+test('tournament: pairs, a random draw and odd numbers all play through to a champion', () => {
+  for (const format of ['ko', 'rr']) for (const n of [3, 4, 7, 8, 11, 16]) for (const pairing of ['pairs', 'draw']) {
+    const { T, all, open } = tourney(n, { format, pairing }); if (pairing === 'pairs') T.handle('k0', { k: 'pair', a: 1, b: 2 });
+    T.handle('k1', { k: 'start' }); assert.equal(T.s.phase, 'signup'); // only the organizer
+    T.handle('k0', { k: 'start' });
+    assert.equal(T.s.teams.length, Math.ceil(n / 2)); const seated = T.s.teams.flatMap(x => x.m).filter(x => typeof x === 'number'); assert.equal(new Set(seated).size, n);
+    if (pairing === 'pairs') assert.ok(T.s.teams.some(x => x.m.includes(1) && x.m.includes(2)));
+    all(() => Math.random() < .5 ? 0 : 1); assert.equal(T.s.phase, 'done', `${format} ${n}`); assert.ok(T.s.teams.some(x => x.id === T.s.champion)); assert.equal(open.size, 0);
+  }
+});
+test('tournament: seats partners opposite, tells who plays next, and hides tokens', () => {
+  const { T, go, open, soon, sent } = tourney(4); T.handle('k0', { k: 'pair', a: 1, b: 3 }); T.handle('k0', { k: 'start' });
+  assert.equal(soon.length, 4); go(); const seats = [...open.values()][0].seats.map(x => x.name); assert.equal(Math.abs(seats.indexOf('P0') - seats.indexOf('P2')), 2);
+  assert.ok(sent.every(([, m]) => !JSON.stringify(m).includes('token') && !/"k\d"/.test(JSON.stringify(m))));
+});
+test('tournament: rules about who may do what', () => {
+  const { T } = tourney(6); T.handle('k1', { k: 'opts', opts: { best: 3 } }); assert.equal(T.s.opts.best, 1);
+  T.handle('k1', { k: 'pair', a: 3, b: 4 }); assert.equal(T.s.teams.length, 0); T.handle('k1', { k: 'pair', a: 2, b: 4 }); assert.equal(T.s.teams.length, 1);
+  T.handle('k2', { k: 'pair', a: 3, b: 4 }); assert.equal(T.s.teams.length, 1); T.handle('k2', { k: 'split', team: T.s.teams[0].id }); assert.equal(T.s.teams.length, 1);
+  T.handle('k0', { k: 'kick', id: 4 }); assert.equal(T.s.people.length, 5); assert.equal(T.s.teams.length, 0);
+  T.handle('k0', { k: 'play', on: false }); T.handle('k0', { k: 'start' }); assert.equal(T.s.teams.length, 2); assert.ok(!T.s.teams.some(x => x.m.includes(1)));
+  T.join({ name: 'Late', token: 'zz' }); assert.equal(T.person('zz').play, false);
+  const solo = tourney(1); solo.T.handle('k0', { k: 'start' }); assert.equal(solo.T.s.phase, 'signup'); solo.T.handle('k0', { k: 'opts', opts: { bots: true } }); solo.T.handle('k0', { k: 'start' }); assert.equal(solo.T.s.teams.length, 4);
+});
+test('tournament table: plays with nobody there, stops at the winner, keeps strangers out, shows watchers no cards', () => {
+  const real = globalThis.setTimeout; let pending = null; globalThis.setTimeout = (f, n) => { pending = [f, n]; return real(() => {}, 0); };
+  try {
+    let done = null; const looks = [];
+    const seats = [{ name: 'A', token: 'a' }, { name: 'B', bot: true, av: 1 }, { name: 'C', token: 'c' }, { name: 'D', bot: true, av: 2 }];
+    const r = Room.match({ code: 'M', seats, opts: { level: 'easy' }, tour: { code: 'TTTTT', match: 0, need: 2 }, onOver: x => { done = x; }, watch: f => looks.push(f()) });
+    assert.equal(r.join({ name: 'X', token: 'x' }), -1); r.newHand(); r.join({ token: 'a' });
+    for (const v of looks) { assert.equal(v.watch, true); assert.deepEqual(v.hand, []); assert.deepEqual(v.legal, []); }
+    r.handle(0, { t: 'pause' }); assert.ok(pending[1] <= 120000 && pending[1] > 119000); pending[0](); assert.ok(!r.s.paused); r.handle(0, { t: 'pause' }); r.resume(); r.handle(0, { t: 'pause' }); assert.ok(!r.s.paused);
+    r.drop(0, true); assert.equal(r.s.seats[0].token, 'a'); assert.ok(!r.s.seats[0].bot);
+    let n = 0; while (!done && n++ < 40000) { const f = pending[0]; pending = null; f(); } assert.ok(done, 'never finished'); assert.equal(Math.max(...r.wins()), 2); assert.equal(r.join({ token: 'a' }), 0);
+  } finally { globalThis.setTimeout = real; }
+});
+test('tournament: a restart keeps everything, and lost tables are played again', () => {
+  const { T, go } = tourney(8); T.handle('k0', { k: 'start' }); go(); const q = Tour.restore(JSON.parse(JSON.stringify(T)), {}); q.arm = () => {};
+  q.wakeUp(c => c === 'R0'); assert.equal(q.s.matches[0].st, 'live'); assert.equal(q.s.matches[1].st, 'soon'); assert.equal(q.join({ token: 'k3' }).name, 'P3');
+});

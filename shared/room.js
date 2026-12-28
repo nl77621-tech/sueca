@@ -12,15 +12,16 @@ const ALLOWED = {
 };
 // These can change while a game is running; the rest would be unfair to switch halfway.
 const ANYTIME = ['level', 'speed', 'clock', 'count', 'signals'];
-const GRACE = 20000, HOLD = 100000;
-const cleanName = n => String(n ?? '').replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069<>]/g, '').trim().slice(0, 14);
-const cleanAv = a => Number.isInteger(a) && a >= 0 && a < 8 ? a : 0;
+const GRACE = 20000, HOLD = 100000, TOUR_PAUSE = 120000;
+export const cleanName = (n, max = 14) => String(n ?? '').replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069<>]/g, '').trim().slice(0, max);
+export const cleanAv = a => Number.isInteger(a) && a >= 0 && a < 8 ? a : 0;
 
 // How long a result stays up: the beads land, a moment to read it, then the next deal.
-const showFor = r => 3800 + 420 * r.gain + (r.match >= 0 ? 2000 : 0) + (r.kind === 'renuncia' ? 1200 : 0);
+const showFor = r => 3800 + 420 * r.gain + (r.match >= 0 ? 2000 : 0) + (r.over ? 1500 : 0) + (r.kind === 'renuncia' ? 1200 : 0);
 
 export class Room {
-  constructor({ code, send, onChange, canPing, timeScale = 1 }) {
+  constructor({ code, send, onChange, canPing, onOver, watch, timeScale = 1 }) {
+    this.onOver = onOver || (() => {}); this.watch = watch || null; // a tournament table reports its result, and others may look on
     this.code = code; this.send = send || (() => {}); this.onChange = onChange || (() => {});
     this.canPing = canPing || (() => false); // does this player get a ping when it's their turn
     this.k = timeScale; this.timer = null; this.cid = 0;
@@ -30,6 +31,16 @@ export class Room {
     };
   }
 
+  // A tournament table: four fixed seats, first pair to `need` matches.
+  static match({ seats, opts, tour, ...o }) {
+    const r = new Room(o), s = r.s;
+    Object.assign(s.opts, opts); s.tour = tour; s.dealer = (Math.random() * 4) | 0; s.tally = [{ marks: [], pts: [0, 0], won: -1 }];
+    s.seats = seats.map(p => p.bot ? { name: p.name, av: p.av, bot: true, on: true, token: null, cid: 0 } : { name: p.name, av: p.av, token: p.token, bot: false, on: false, left: p.gone ? 1 : Date.now(), missed: !!p.gone, coach: p.coach, cid: 0 });
+    return r;
+  }
+  wins() { return [0, 1].map(t => this.s.tally.filter(m => m.won === t).length); }
+  games() { return [0, 1].map(t => this.s.tally.reduce((a, m) => a + m.pts[t], 0)); }
+
   /* ---- people ---- */
   isLive(i) { const p = this.s.seats[i]; return !!(p && !p.bot && p.on); }
   anyLive() { return [0, 1, 2, 3].some(i => this.isLive(i)); }
@@ -37,6 +48,7 @@ export class Room {
   join({ name, av, token, seat, coach }) {
     const s = this.s;
     let i = s.seats.findIndex(p => p && !p.bot && p.token === token);
+    if (i < 0 && s.tour) return -1; // these seats belong to the people in the draw
     if (i < 0) {
       const w = [0, 1, 2, 3].includes(seat) ? s.seats[seat] : undefined; // the invite was for this chair
       if (w && w.bot || w === null) i = seat;
@@ -50,7 +62,7 @@ export class Room {
     if (s.phase === 'handEnd' && !this.anyLive()) s.endAt = Math.max(s.endAt || 0, Date.now() + 5000); // time to read the result
     p.coach = coach === true;
     p.on = true; p.left = 0; p.hold = 0; p.missed = false; p.cid = ++this.cid; p.mic = false; p.cam = false;
-    if (s.host < 0 || !this.isLive(s.host)) s.host = i;
+    if (!s.tour && (s.host < 0 || !this.isLive(s.host))) s.host = i;
     this.update();
     return i;
   }
@@ -63,7 +75,8 @@ export class Room {
     const s = this.s, p = s.seats[i];
     if (!p || p.bot) return;
     p.on = false; p.left = Date.now(); p.mic = p.cam = false;
-    if (gone) s.seats[i] = s.phase === 'lobby' ? null : this.bot(i);
+    if (gone && s.tour) { p.left = 1; p.missed = true; } // a bot covers for them from the next turn, and the seat stays theirs
+    else if (gone) s.seats[i] = s.phase === 'lobby' ? null : this.bot(i);
     if (s.host === i) { const h = [0, 1, 2, 3].find(k => this.isLive(k)); if (h !== undefined) s.host = h; }
     this.update();
   }
@@ -103,11 +116,12 @@ export class Room {
       case 'play': return this.play(i, m.c);
       case 'renuncia': return this.accuse(i);
       case 'pause': // freezes the table for everyone; anyone sitting there can start it again
-        if (s.phase === 'lobby' || s.paused) return;
+        if (s.phase === 'lobby' || s.paused || s.over) return;
+        if (s.tour) { if ((me.pauses || 0) >= 2) return this.send(i, { t: 'note', k: 'pauseMax' }); me.pauses = (me.pauses || 0) + 1; }
         s.paused = { by: i, name: me.name, at: Date.now() };
         return this.update();
       case 'resume': return this.resume();
-      case 'ready': // phones still running an older version have a button for this
+      case 'ready': if (s.tour) return; // phones still running an older version have a button for this
         if (s.phase !== 'handEnd' || s.paused) return;
         me.ready = true;
         if ([0, 1, 2, 3].every(k => !this.isLive(k) || s.seats[k].ready)) return this.newHand();
@@ -120,7 +134,7 @@ export class Room {
         return;
       case 'sig': return this.signal(i, m.g);
       case 'hold': // off to another app to invite someone: the table waits instead of a bot stepping in
-        if (s.phase === 'lobby' || Date.now() - (me.held || 0) < 30000 || !s.seats.some(p => p && p.bot)) return;
+        if (s.tour || s.phase === 'lobby' || Date.now() - (me.held || 0) < 30000 || !s.seats.some(p => p && p.bot)) return;
         me.held = Date.now(); me.hold = Date.now() + HOLD;
         for (let k = 0; k < 4; k++) if (k !== i && this.isLive(k)) this.send(k, { t: 'inviting', seat: i });
         return this.update();
@@ -148,7 +162,7 @@ export class Room {
     const now = Date.now(), gap = now - p.at; s.paused = null; // every clock picks up where it stopped
     if (s.turnAt) s.turnAt += gap;
     if (s.phase === 'handEnd') s.endAt = now + Math.max(2000, (s.endAt || 0) - p.at);
-    for (const q of s.seats) if (q && !q.bot) { if (!q.on) q.left = now; if (q.hold > p.at) q.hold += gap; }
+    for (const q of s.seats) if (q && !q.bot) { if (!q.on && q.left > 1) q.left = now; if (q.hold > p.at) q.hold += gap; }
     this.update();
   }
   signal(i, g, asBot = false) {
@@ -211,7 +225,7 @@ export class Room {
     if (led >= 0 && suitOf(c) !== led) s.voids[i][led] = true;
     h.splice(h.indexOf(c), 1);
     s.trick.push(c); s.played.push(c);
-    s.touched = Date.now();
+    s.touched = Date.now(); if (!auto) s.seats[i].idle = 0;
     if (s.trick.length < 4) s.turn = next(i);
     else {
       const w = (s.leader + winnerIndex(s.trick, s.trump)) & 3;
@@ -255,6 +269,7 @@ export class Room {
       s.mult = 1;
     } else if (s.opts.tie === 'double') s.mult = Math.min(4, s.mult * 2);
     r.match = t.won;
+    if (s.tour && t.won >= 0 && this.wins()[t.won] >= s.tour.need) s.over = r.over = true;
     const tricks = (s.tricks || []).slice();
     if (s.phase === 'play' && s.trick.length) tricks.push({ c: s.trick.slice(), l: s.leader, w: -1, p: 0 }); // stopped mid-trick by a renúncia call
     // The replay of a finished hand. Everything in it is open now the hand is over.
@@ -283,14 +298,16 @@ export class Room {
   arm() {
     clearTimeout(this.timer); this.timer = null;
     const s = this.s; s.deadline = 0;
-    if (s.phase === 'lobby' || s.paused || !this.anyLive()) return;
     const go = (ms, f) => { this.timer = setTimeout(f, ms * this.k); this.timer.unref?.(); };
+    if (s.phase === 'lobby') return;
+    if (s.paused) { if (s.tour) go(Math.max(500, s.paused.at + TOUR_PAUSE - Date.now()), () => this.resume()); return; }
+    if (!s.tour && !this.anyLive()) return; // a tournament never waits for an empty table
     const quick = s.opts.speed === 'fast' ? 0.55 : 1;
     if (s.phase === 'deal') return go(2700, () => { s.phase = 'play'; this.update(); });
     if (s.phase === 'handEnd') { // the result plays, then the next deal starts by itself
       const here = [0, 1, 2, 3].filter(k => this.isLive(k)), all = here.every(k => s.seats[k].ready);
       const wait = all ? 600 : Math.max(1000, (s.endAt || 0) - Date.now());
-      s.deadline = all ? 0 : wait; return go(wait, () => { if (s.phase === 'handEnd') this.newHand(); });
+      s.deadline = all ? 0 : wait; return go(wait, () => { if (s.phase !== 'handEnd') return; if (s.over) this.onOver(this); else this.newHand(); });
     }
     // Bots spot a renúncia only when it has been proven in the open.
     if (s.opts.renuncia) {
@@ -299,7 +316,7 @@ export class Room {
     }
     if (s.phase === 'trick') return go((s.trickNo === 9 ? 2100 : 1700) * quick, () => this.clearTrick());
     const p = s.seats[s.turn], seat = s.turn;
-    const auto = () => { if (s.phase === 'play' && s.turn === seat) { if (!p.bot && !p.on) p.missed = true; this.play(seat, botPick(this.view(seat), s.opts.level), true); } };
+    const auto = () => { if (s.phase === 'play' && s.turn === seat) { if (!p.bot && !p.on) p.missed = true; else if (!p.bot) p.idle = (p.idle || 0) + 1; this.play(seat, botPick(this.view(seat), s.opts.level), true); } };
     const listening = ['partner', 'open'].includes(s.opts.signals) && this.isLive((seat + 2) & 3); // leave partner time to signal
     if (p.bot) return go((listening ? 2300 + Math.random() * 500 : 750 + Math.random() * 650) * quick, auto);
     const hold = (p.hold || 0) - Date.now();
@@ -312,29 +329,34 @@ export class Room {
       return go(wait, auto);
     }
     if (s.opts.clock && !this.solo) {
-      const left = Math.max(1500, s.opts.clock * 1000 - (Date.now() - s.turnAt), hold);
+      const left = Math.max(1500, (s.tour && p.idle >= 2 ? 8 : s.opts.clock) * 1000 - (Date.now() - s.turnAt), hold);
       s.deadline = left; go(left, auto);
     }
   }
 
   // Each phone is only ever told its own cards.
-  snapshot(i) {
+  snapshot(i, look = false) { // look: someone watching, who sees no cards but the ones on the table
     const s = this.s, live = s.phase !== 'lobby';
     const o = {
       t: 'state', code: this.code, you: i, host: s.host, phase: s.phase, opts: s.opts, solo: !!this.solo,
       seats: s.seats.map((p, k) => p && ({ name: p.name, av: p.av, bot: p.bot, on: p.on, cid: p.cid, mic: !!p.mic, cam: !!p.cam, coach: !p.bot && !!p.coach, ready: !!p.ready, n: live ? s.hands[k].length : 0 })),
     };
+    if (s.tour) o.tour = { ...s.tour, wins: this.wins(), over: !!s.over };
+    if (look) o.watch = true;
     if (!live) return o;
-    const mine = s.hands[i], led = s.trick.length ? suitOf(s.trick[0]) : -1;
+    const mine = look ? [] : s.hands[i], led = s.trick.length ? suitOf(s.trick[0]) : -1;
     const upTrump = s.trickNo === 0 && s.phase !== 'handEnd' && !s.played.includes(s.trumpCard);
     return Object.assign(o, {
-      hand: mine, legal: s.phase === 'play' && s.turn === i ? (s.opts.renuncia ? mine : legal(mine, led)) : [],
+      hand: mine, legal: s.phase === 'play' && s.turn === i && !look ? (s.opts.renuncia ? mine : legal(mine, led)) : [],
       trick: s.trick, leader: s.leader, turn: s.turn, trump: s.trump, trumpCard: s.trumpCard, trumpUp: upTrump,
       dealer: s.dealer, handNo: s.handNo, trickNo: s.trickNo, last: s.last, tricks: s.tricks || [], prev: s.prev || null,
       pts: s.opts.count || s.phase === 'handEnd' ? s.pts : null, took: s.took, mult: s.mult, tally: s.tally, result: s.result, left: s.deadline, paused: s.paused ? { by: s.paused.by, name: s.paused.name } : null,
     });
   }
-  broadcast() { for (let i = 0; i < 4; i++) if (this.isLive(i)) this.send(i, this.snapshot(i)); }
+  broadcast() {
+    for (let i = 0; i < 4; i++) if (this.isLive(i)) this.send(i, this.snapshot(i));
+    this.watch?.(() => this.snapshot(0, true));
+  }
 
   toJSON() { return { code: this.code, s: this.s, cid: this.cid }; }
   static restore(d, o) {
