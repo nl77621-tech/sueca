@@ -1,5 +1,5 @@
 // One table. Runs on the server for online games and inside the phone for solo games.
-import { deal, legal, suitOf, ptsOf, teamOf, next, winnerIndex, gamesFor, botPick } from './engine.js';
+import { advise, deal, legal, suitOf, ptsOf, teamOf, next, winnerIndex, gamesFor, botPick } from './engine.js';
 
 export const BOT_NAMES = ['Zé', 'Dona Fátima', 'Sr. Américo', 'Tia Lurdes', 'Quim', 'Graça', 'Toino', 'Avó Rosa'];
 export const PHRASES = 12;
@@ -31,7 +31,7 @@ export class Room {
   isLive(i) { const p = this.s.seats[i]; return !!(p && !p.bot && p.on); }
   anyLive() { return [0, 1, 2, 3].some(i => this.isLive(i)); }
 
-  join({ name, av, token, seat }) {
+  join({ name, av, token, seat, coach }) {
     const s = this.s;
     let i = s.seats.findIndex(p => p && !p.bot && p.token === token);
     if (i < 0) {
@@ -45,6 +45,7 @@ export class Room {
     }
     const p = s.seats[i];
     if (s.phase === 'handEnd' && !this.anyLive()) s.endAt = Math.max(s.endAt || 0, Date.now() + 10000); // time to read the result
+    p.coach = coach === true;
     p.on = true; p.left = 0; p.hold = 0; p.missed = false; p.cid = ++this.cid; p.mic = false; p.cam = false;
     if (s.host < 0 || !this.isLive(s.host)) s.host = i;
     this.update();
@@ -119,6 +120,15 @@ export class Room {
       case 'rtc':
         if ([0, 1, 2, 3].includes(m.to) && m.to !== i && this.isLive(m.to)) this.send(m.to, { t: 'rtc', from: i, cid: me.cid, d: m.d });
         return;
+      case 'coach': // beginner mode, this player only. The table sees a small badge.
+        if (me.coach === !!m.on) return;
+        me.coach = !!m.on; return this.broadcast();
+      case 'advise': { // the same question on the same turn always gets the same answer
+        if (s.phase !== 'play' || s.turn !== i) return;
+        const key = `${s.handNo}:${s.played.length}:${s.wish[(i + 2) & 3]?.at || 0}`;
+        if (this.tip?.key !== key) this.tip = { key, a: advise(this.view(i)) };
+        return this.send(i, { t: 'advice', at: s.played.length, a: this.tip.a });
+      }
       case 'hint':
         if (!this.solo || s.phase !== 'play' || s.turn !== i) return;
         return this.send(i, { t: 'hint', c: botPick(this.view(i), 'hard') });
@@ -296,7 +306,7 @@ export class Room {
     const s = this.s, live = s.phase !== 'lobby';
     const o = {
       t: 'state', code: this.code, you: i, host: s.host, phase: s.phase, opts: s.opts, solo: !!this.solo,
-      seats: s.seats.map((p, k) => p && ({ name: p.name, av: p.av, bot: p.bot, on: p.on, cid: p.cid, mic: !!p.mic, cam: !!p.cam, ready: !!p.ready, n: live ? s.hands[k].length : 0 })),
+      seats: s.seats.map((p, k) => p && ({ name: p.name, av: p.av, bot: p.bot, on: p.on, cid: p.cid, mic: !!p.mic, cam: !!p.cam, coach: !p.bot && !!p.coach, ready: !!p.ready, n: live ? s.hands[k].length : 0 })),
     };
     if (!live) return o;
     const mine = s.hands[i], led = s.trick.length ? suitOf(s.trick[0]) : -1;

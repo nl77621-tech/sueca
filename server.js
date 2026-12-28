@@ -184,7 +184,7 @@ wss.on('connection', (ws, req) => {
       const k = `${r.code}:${m.token}`, old = conns.get(k);
       conns.set(k, ws);
       room = r; token = m.token;
-      if (r.join({ name: m.name, av: m.av, token, seat: m.seat }) < 0) { conns.delete(k); room = null; return say({ t: 'err', e: 'full' }); }
+      if (r.join({ name: m.name, av: m.av, token, seat: m.seat, coach: m.coach }) < 0) { conns.delete(k); room = null; return say({ t: 'err', e: 'full' }); }
       if (old && old !== ws) { old.send(JSON.stringify({ t: 'err', e: 'elsewhere' })); old.close(4000); }
       return;
     }

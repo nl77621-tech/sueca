@@ -14,7 +14,7 @@ const store = {
   set(k, v) { try { v === null ? localStorage.removeItem('sueca.' + k) : localStorage.setItem('sueca.' + k, JSON.stringify(v)); } catch { /* private mode */ } },
 };
 const uid = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
-const me = Object.assign({ name: '', av: Math.floor(Math.random() * 8), token: uid(), lang: /^pt/i.test(navigator.language) ? 'pt' : 'en', sound: true, letters: 'KQJ', oneTap: false, look: 'night', ping: false }, store.get('me', {}));
+const me = Object.assign({ name: '', av: Math.floor(Math.random() * 8), token: uid(), lang: /^pt/i.test(navigator.language) ? 'pt' : 'en', sound: true, letters: 'KQJ', oneTap: false, look: 'night', ping: false, coach: 'off' }, store.get('me', {}));
 const saveMe = () => store.set('me', me);
 // Themes: a table (the whole screen) and a deck, each saved on this phone. The old Look setting becomes one of each.
 const TABLES = ['night', 'tasca', 'tile'];
@@ -30,7 +30,7 @@ const ICON = {
   share: '<path d="M12 15V4M8 7.5 12 3.5l4 4M6 11H5v9h14v-9h-1"/>',
   chat: '<path d="M4 5h16v11h-9l-5 4v-4H4z"/>', mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/>',
   cam: '<rect x="3" y="6" width="12" height="12" rx="2"/><path d="m15 11 6-3.5v9L15 13"/>',
-  micoff: '<path d="M9 9v2a3 3 0 0 0 4.5 2.6M15 10V6a3 3 0 0 0-5.7-1.3M5.5 11.5a6.5 6.5 0 0 0 10 5.5M18.5 11.5c0 1-.2 2-.6 2.800M12 18v3M4 3l16 18"/>', camoff: '<path d="M7 6h6a2 2 0 0 1 2 2v3l6-3.5v9l-4-2.300M15 15v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8c0-.8.4-1.4 1-1.7M3 3l18 18"/>', bulb: '<path d="M9 17h6M10 20.5h4M8.5 14.5A6 6 0 1 1 15.5 14.5L15 17H9z"/>', hand: '<path d="M8 13V6.5a1.6 1.6 0 0 1 3.2 0V11M11.2 10.5V4.6a1.6 1.6 0 0 1 3.2 0v6M14.4 11V6.2a1.6 1.6 0 0 1 3.2 0V14c0 4-2.4 6.5-6 6.5-3 0-4.4-1.4-5.9-4.2L4 13.2c-.6-1.2 1-2.3 2-1.3L8 14"/>', flag: '<path d="M6 21V4h12l-3 4 3 4H6"/>', back: '<path d="m15 5-7 7 7 7"/>', fwd: '<path d="m9 5 7 7-7 7"/>',
+  micoff: '<path d="M9 9v2a3 3 0 0 0 4.5 2.6M15 10V6a3 3 0 0 0-5.7-1.3M5.5 11.5a6.5 6.5 0 0 0 10 5.5M18.5 11.5c0 1-.2 2-.6 2.800M12 18v3M4 3l16 18"/>', camoff: '<path d="M7 6h6a2 2 0 0 1 2 2v3l6-3.5v9l-4-2.300M15 15v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8c0-.8.4-1.4 1-1.7M3 3l18 18"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>', bulb: '<path d="M9 17h6M10 20.5h4M8.5 14.5A6 6 0 1 1 15.5 14.5L15 17H9z"/>', hand: '<path d="M8 13V6.5a1.6 1.6 0 0 1 3.2 0V11M11.2 10.5V4.6a1.6 1.6 0 0 1 3.2 0v6M14.4 11V6.2a1.6 1.6 0 0 1 3.2 0V14c0 4-2.4 6.5-6 6.5-3 0-4.4-1.4-5.9-4.2L4 13.2c-.6-1.2 1-2.3 2-1.3L8 14"/>', flag: '<path d="M6 21V4h12l-3 4 3 4H6"/>', back: '<path d="m15 5-7 7 7 7"/>', fwd: '<path d="m9 5 7 7-7 7"/>',
 };
 const icon = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[k]}</svg>`;
 
@@ -55,7 +55,7 @@ function connect(first) {
   wantOpen = true;
   if (ws && ws.readyState < 2) { if (first && ws.readyState === 1) ws.send(JSON.stringify(first)); else if (first) ws.first = first; return; }
   const sock = ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
-  sock.first = first || (session && { t: 'join', code: session.code, name: me.name, av: me.av, token: me.token });
+  sock.first = first || (session && { t: 'join', code: session.code, name: me.name, av: me.av, token: me.token, coach: me.coach !== 'off' });
   sock.seen = Date.now();
   sock.onopen = () => { tries = 0; $('#net').hidden = true; if (sock.first) sock.send(JSON.stringify(sock.first)); };
   sock.onmessage = e => { sock.seen = Date.now(); let m; try { m = JSON.parse(e.data); } catch { return; } onMsg(m); };
@@ -144,6 +144,7 @@ function onMsg(m) {
   if (m.t === 'sig') return showSignal(m.seat, m.g);
   if (m.t === 'inviting') return S?.seats[m.seat] && toast(t('inviting', { n: S.seats[m.seat].name }));
   if (m.t === 'ice') return rtc.gotIce(m.ice);
+  if (m.t === 'advice') return gotAdvice(m);
   if (m.t === 'hint') { const c = els.get(m.c); if (c) { c.el.classList.add('hint'); setTimeout(() => c.el.classList.remove('hint'), 2600); } return; }
   if (m.t === 'err') { endSession(); home(); toast(t(m.e)); }
 }
@@ -171,14 +172,14 @@ function home() {
     <div class="hero"><div class="fan">${[9, 8, 7, 6, 5].map((r, i) => `<div class="card" style="--i:${i - 2};animation-delay:${i * .05}s">${cardSVG([1, 0, 2, 3, 1][i] * 10 + r)}</div>`).join('')}</div></div>
     <div class="txt"><h1>Sueca</h1><p class="lede">${invite ? t('invited', { c: linkCode }) : stats.p ? t(stats.b ? 'statsB' : 'stats', stats) : t('lede')}</p></div>
     <div class="acts"><div class="who"><button class="pick" data-a="tile" aria-label="${t('pickTile')}">${avatarSVG(me.av, me.name)}</button><input class="field" id="nm" maxlength="14" autocomplete="nickname" enterkeyhint="done" placeholder="${t('name')}" aria-label="${t('name')}" value="${esc(me.name)}"></div>
-    ${invite ? `<div class="stack"><button class="btn main" data-a="sit">${t('sit')}</button></div><div class="foot"><button class="link" data-a="skip">${t('notMine')}</button></div>` : `
+    ${invite ? `<div class="stack"><button class="btn main" data-a="sit">${t('sit')}</button></div><div class="foot"><button class="link" data-a="skip">${t('notMine')}</button><button class="link" data-a="coachInfo">${t('coachQ')}</button></div>` : `
     <div class="stack"><button class="btn main" data-a="new">${t('newTable')}</button>
       <button class="btn" data-a="solo">${t(saved ? 'resume' : 'solo')}</button>
       <div class="pair"><input class="field code-in" id="cd" maxlength="5" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="go" placeholder="${t('code')}" aria-label="${t('tableCode')}"><button class="btn" data-a="join">${t('join')}</button></div></div>
-    <div class="foot"><button class="link" data-a="rules">${t('rules')}</button></div>`}</div></div>`;
+    <div class="foot"><button class="link" data-a="rules">${t('rules')}</button><button class="link" data-a="coachInfo">${t(me.coach === 'off' ? 'coachQ' : 'coach')}</button></div>`}</div></div>`;
 }
 const named = () => { me.name = $('#nm').value.trim().slice(0, 14); saveMe(); if (!me.name) { toast(t('needName')); $('#nm').focus(); return false; } return true; };
-const hello = x => ({ name: me.name, av: me.av, token: me.token, ...x });
+const hello = x => ({ name: me.name, av: me.av, token: me.token, coach: me.coach !== 'off', ...x });
 function joinCode(c) { if (!named()) return; session = null; connect(hello({ t: 'join', code: c, seat: c === linkCode ? linkSeat : undefined })); }
 
 /* ---------- lobby ---------- */
@@ -194,6 +195,7 @@ function lobby() {
     <p class="note" style="margin:0 0 18px">${t(host ? 'partnersHost' : 'partners')}</p>
     ${pingAsk() ? `<div class="talk"><div><b>${t('pingQ')}</b><small>${t('pingQS')}</small></div><button class="tb on" data-a="pingYes">${t('pingYes')}</button><button class="tb" data-a="pingNo">${t('notNow')}</button></div>` : ''}
     <div class="talk"><div><b>${t('talk')}</b><small>${t('talkS')}</small></div>${['mic', 'cam'].map(k => `<button class="tb ${rtc.media[k] ? 'on' : ''}" data-a="${k}" aria-pressed="${rtc.media[k]}">${icon(rtc.media[k] ? k : k + 'off')}${t(k)}</button>`).join('')}</div>`}
+    <div class="opts mine">${optRow(t('coach'), t('coachS'), '')}${coachSeg()}</div>
     <div class="opts">
       ${optRow(t('level'), '', seg('level', o.level, [['easy', t('easy')], ['normal', t('normal')], ['hard', t('hard')]], dis))}
       ${optRow(t('speed'), '', seg('speed', o.speed, [['normal', t('slow')], ['fast', t('fast')]], dis))}
@@ -236,6 +238,7 @@ function measure() {
   tb.left = (land ? W * .1 : 26) + sl + 'px'; tb.right = (land ? W * .1 : 26) + sr + 'px'; tb.top = tT + 'px'; tb.height = tB - tT + 'px'; b.style.setProperty('--cy', cy + 'px'); b.style.setProperty('--iw', Math.min(W, tB - tT) * .36 + 'px');
   b.classList.toggle('land', land); b.style.setProperty('--cw', w + 'px');
   $('#sig').style.bottom = (land ? sb + 10 : H - handY + h / 2 + 70) + 'px'; $('#sig').style.right = land ? sr + 112 + 'px' : '';
+  { const c = $('#coach').style; c.bottom = Math.max(sb, 6) + 'px'; c.width = Math.min(land ? W * .5 : W - 16, 520) + 'px'; }
   document.documentElement.style.setProperty('--tb', H - handY + h / 2 + dock + 24 + 'px');
   const d = $('#dock').style;
   if (land) { d.left = sl + 14 + 'px'; d.width = Math.max(120, W * .17) + 'px'; d.top = H - sb - 62 + 'px'; $('#tools').style.cssText = `position:fixed;right:${sr + 10}px;bottom:${sb + 10}px;display:grid;grid-template-columns:auto auto`; }
@@ -270,7 +273,7 @@ function make(c, at, down) {
   el.innerHTML = `<div class="in"><div class="f">${cardSVG(c)}</div><div class="b">${backSVG()}</div></div>`;
   const o = { el, loc: at.loc || '' }; put(o, at); $('#cards').append(el); els.set(c, o); void el.offsetWidth; return o;
 }
-function clearTable() { sigs.clear(); els.forEach(o => o.el.remove()); els.clear(); $('#marks').innerHTML = ''; $('#cards').innerHTML = ''; clearTimeout(overT); $('#over').hidden = true; $('#over').innerHTML = ''; order = []; lifted = pending = -1; drag = null; handSeen = 0; }
+function clearTable() { $('#coach').hidden = true; sigs.clear(); els.forEach(o => o.el.remove()); els.clear(); $('#marks').innerHTML = ''; $('#cards').innerHTML = ''; clearTimeout(overT); $('#over').hidden = true; $('#over').innerHTML = ''; order = []; lifted = pending = -1; drag = null; handSeen = 0; }
 
 function onState(n) {
   const p = S; S = n;
@@ -331,7 +334,7 @@ function render(p) {
     setTimeout(() => { const o = els.get(c); if (o && S?.phase === 'trick') { o.el.classList.add('win'); o.el.style.zIndex = 60; if (S.last.pts && S.opts.count) plus(S.last.winner, S.last.pts); } }, 420);
   }
   if (myTurn && (!p || p.turn !== S.turn || p.phase !== 'play')) { snd('turn'); buzz(25); }
-  drawBar(); drawSeats(); drawDock(); spotlight();
+  drawBar(); drawSeats(); drawDock(); spotlight(); coachTurn();
   if (S.phase === 'handEnd') { const again = p?.phase === 'handEnd'; if (again) drawOver(false); else { clearTimeout(overT); overT = setTimeout(() => S?.phase === 'handEnd' && drawOver(true), p ? 650 : 0); } }
   else { clearTimeout(overT); $('#over').hidden = true; }
 }
@@ -373,7 +376,7 @@ function drawBar() {
 }
 function seatHTML(p, i) {
   const act = S.turn === i && S.phase === 'play';
-  return `<div class="face" data-face="${i}">${avatarSVG(p.av, p.name)}${i === S.dealer ? '<div class="deal">D</div>' : ''}${p.mic ? `<div class="mute">${icon('mic')}</div>` : !p.bot && !S.solo ? `<div class="mute no">${icon('micoff')}</div>` : p.bot && !S.solo ? `<div class="mute add">${icon('plus')}</div>` : ''}</div><div class="nm">${esc(p.name)}</div><div class="n">${'<i></i>'.repeat(p.n)}</div>`;
+  return `<div class="face" data-face="${i}">${avatarSVG(p.av, p.name)}${i === S.dealer ? '<div class="deal">D</div>' : ''}${p.coach && i !== S.you ? `<div class="learn" title="${t('coachBadge')}">${icon('bulb')}</div>` : ''}${p.mic ? `<div class="mute">${icon('mic')}</div>` : !p.bot && !S.solo ? `<div class="mute no">${icon('micoff')}</div>` : p.bot && !S.solo ? `<div class="mute add">${icon('plus')}</div>` : ''}</div><div class="nm">${esc(p.name)}</div><div class="n">${'<i></i>'.repeat(p.n)}</div>`;
 }
 const vids = new Map();
 function drawSeats() {
@@ -422,7 +425,7 @@ function drawDock() {
   st.innerHTML = `<div class="ln"><span>${m}</span><i id="clk"></i></div><small>${sub}${S.mult > 1 ? `. ${t('double')}` : ''}</small>`;
   if (S.left && S.phase === 'play') { const end = Date.now() + S.left; const f = () => { const s = Math.ceil((end - Date.now()) / 1000), k = $('#clk'); if (k) k.textContent = s <= 15 && s >= 0 ? ` ${s}` : ''; }; f(); countT = setInterval(f, 500); }
   const b = (a2, ic, l, on) => `<button class="round ${on ? 'on' : ''}" data-a="${a2}" aria-label="${l}">${icon(ic)}</button>`;
-  const h = (S.opts.signals !== 'off' ? b('sig', 'hand', t('signals'), !$('#sig').hidden) : '') + (S.solo ? b('hint', 'bulb', t('hint')) : b('mic', rtc.media.mic ? 'mic' : 'micoff', t('mic'), rtc.media.mic) + b('cam', rtc.media.cam ? 'cam' : 'camoff', t('cam'), rtc.media.cam) + b('say', 'chat', t('say')));
+  const h = (S.opts.signals !== 'off' ? b('sig', 'hand', t('signals'), !$('#sig').hidden) : '') + (S.solo ? (me.coach === 'off' ? b('hint', 'bulb', t('adviseMe')) : '') : b('mic', rtc.media.mic ? 'mic' : 'micoff', t('mic'), rtc.media.mic) + b('cam', rtc.media.cam ? 'cam' : 'camoff', t('cam'), rtc.media.cam) + b('say', 'chat', t('say')));
   if (S.opts.signals === 'off') $('#sig').hidden = true;
   const tl = $('#tools'); if (tl.h !== h) tl.innerHTML = tl.h = h;
 }
@@ -432,6 +435,34 @@ function bubble(i, txt) {
   e.style.left = p.x + [-26, 26, 0, -26][r] + 'px'; e.style.top = p.y + [-88, 48, 48, 48][r] + 'px'; e.style.setProperty('--tx', ['0', '-100%', '-50%', '0'][r]);
   $('#marks').append(e); $('#marks').style.zIndex = 30; setTimeout(() => e.remove(), 2600);
 }
+/* ---------- beginner mode: what to play, and why ---------- */
+const tip = { at: '', a: null, hide: '', wait: '' }; // advice belongs to one turn; `at` says which
+const coachSeg = () => seg('me.coach', me.coach, [['off', t('coachOff')], ['ask', t('coachAsk')], ['always', t('coachAlways')]]);
+const turnKey = () => S && S.phase === 'play' && S.turn === S.you && pending < 0 ? `${S.handNo}:${10 - S.hand.length}` : '';
+function askAdvice() { const k = turnKey(); if (!k) return S && toast(t('notTurn')); tip.hide = ''; tip.wait = k; send({ t: 'advise' }); drawCoach(); }
+function gotAdvice(m) {
+  if (!turnKey() || !S.hand.includes(m.a.c)) return;
+  tip.at = turnKey(); tip.wait = ''; tip.a = m.a; lifted = m.a.c; layHand(); drawCoach(); snd('sign');
+}
+function coachTurn() { // called whenever the table changes
+  const k = turnKey();
+  if (k && me.coach === 'always' && tip.at !== k && tip.hide !== k && tip.wait !== k) return askAdvice();
+  drawCoach();
+}
+const spoken = cardName;
+function reason(a) {
+  const nm = i => esc(S.seats[i].name), su = x => t(SUITS[x]);
+  const v = { c: spoken(a.c), s: su(a.s), p: a.p, mate: nm(a.mate), pot: a.pot, top: a.top === undefined ? '' : spoken(a.top), save: a.save === undefined ? '' : spoken(a.save), led: a.led === undefined ? '' : su(a.led), foes: (a.foes || []).map(nm).join(` ${t('andOr')} `), foe: a.foe === undefined ? '' : nm(a.foe) };
+  return `${t('w_' + a.k, v)}${a.tip ? ` ${t('tip_' + a.tip, v)}` : ''}`;
+}
+function drawCoach() {
+  const e = $('#coach'), k = turnKey(), on = k && tip.at === k && tip.hide !== k;
+  const html = !k || !$('#over').hidden ? '' : on ? `<div class="tipbox"><i>${icon('bulb')}</i><p><b>${t('advice', { c: spoken(tip.a.c) })}</b> ${reason(tip.a)}</p><button data-a="coachHide" aria-label="${t('close')}">${icon('x')}</button></div>`
+    : tip.wait === k ? `<div class="pill">${icon('bulb')}${t('thinking')}</div>` : me.coach !== 'off' ? `<button class="pill" data-a="coachAsk">${icon('bulb')}${t('adviseMe')}</button>` : '';
+  if (e.h !== html) e.innerHTML = e.h = html; e.hidden = !html;
+  els.forEach((o, c) => o.el.classList.toggle('tip', !!on && c === tip.a.c));
+}
+
 /* ---------- hand signals ---------- */
 const sigs = new Map(); // seat -> the signal currently showing there
 function showSignal(i, g) {
@@ -508,7 +539,7 @@ function playCard(c) {
   const o = els.get(c); pending = c; lifted = -1;
   o.loc = 't0'; o.quiet = true; o.el.classList.remove('mine', 'up', 'hint', 'drag'); $('#game').classList.remove('turn');
   put(o, spot('t0', c, S.trick.length), { dur: .26 }); played2(c); layHand();
-  send({ t: 'play', c });
+  send({ t: 'play', c }); drawCoach();
   setTimeout(() => { if (pending === c && S?.hand.includes(c)) { pending = -1; render(S); } }, 6000);
   return true;
 }
@@ -629,6 +660,7 @@ function settingsSheet() {
   const inGame = S && S.phase !== 'lobby';
   openSheet(`<h2>${t('settings')}</h2>${themes()}<div class="opts">
     ${optRow(t('sound'), '', seg('me.sound', me.sound, [[false, t('off')], [true, t('yes')]]))}
+    ${optRow(t('coach'), t('coachS'), '')}${coachSeg()}
     ${optRow(t('oneTap'), t('oneTapS'), seg('me.oneTap', me.oneTap, [[false, t('off')], [true, t('yes')]]))}
     ${pingRow()}
     ${optRow(t('letters'), '', seg('me.letters', me.letters, [['KQJ', 'K Q J'], ['RDV', 'R D V']]))}
@@ -676,7 +708,8 @@ const ACT = {
   ready(b) { // keeps asking until the table has heard it, so a tap is never lost to a weak signal
     b.disabled = true; const hand = S.handNo; let n = 0;
     (function ask() { if (!S || S.phase !== 'handEnd' || S.handNo !== hand || S.seats[S.you].ready) return; send({ t: 'ready' }); if (n++ < 20) setTimeout(ask, 1500); else b.disabled = false; })();
-  }, hint() { send({ t: 'hint' }); },
+  }, hint() { askAdvice(); }, coachAsk() { askAdvice(); }, coachHide() { tip.hide = turnKey(); drawCoach(); },
+  coachInfo() { openSheet(`<h2>${t('coach')}</h2><p>${t('coachS')}</p><div class="opts" style="margin:20px 0 14px">${coachSeg()}</div><p>${t('coachNote')}</p><button class="btn main" data-a="close" style="margin-top:14px">${t('done')}</button>`, 'coach'); },
   say() { openSheet(`<h2>${t('say')}</h2><div class="says">${SAY.map(([a, b], i) => `<button class="btn" data-a="sayIt" data-i="${i}">${a}${lang() === 'en' && b ? `<small>${b}</small>` : ''}</button>`).join('')}</div>`); },
   sayIt(b) { closeSheet(); send({ t: 'say', p: +b.dataset.i }); },
   async mic() { try { await rtc.toggle('mic'); } catch { toast(t('noMedia')); } }, async cam() { try { await rtc.toggle('cam'); } catch { toast(t('noMedia')); } },
@@ -700,7 +733,12 @@ addEventListener('click', e => {
     const k = b.dataset.seg, v = JSON.parse(b.dataset.v);
     if (!k.startsWith('me.')) { b.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); return send({ t: 'opts', opts: { [k]: v } }); }
     if (k === 'me.ping') return setPing(v);
-    me[k.slice(3)] = v; saveMe(); setLang(me.lang); setSound(me.sound); setLetters(me.letters); applyLook(); settingsSheet();
+    me[k.slice(3)] = v; saveMe();
+    if (k === 'me.coach') { // sits on this phone; the table only learns that a badge is due
+      b.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); send({ t: 'coach', on: v !== 'off' });
+      if (S && S.phase !== 'lobby') { tip.at = tip.hide = ''; drawDock(); coachTurn(); } else if (!S) { const f = $('#home [data-a=coachInfo]'); if (f && !linkCode) f.textContent = t(v === 'off' ? 'coachQ' : 'coach'); }
+      return;
+    } setLang(me.lang); setSound(me.sound); setLetters(me.letters); applyLook(); settingsSheet();
     if (k === 'me.lang') tellPush(); // pings come in your language
     if (S && S.phase !== 'lobby') { show('game'); measure(); els.forEach(o => { o.el.querySelector('.b').innerHTML = backSVG(); }); $('#seats').innerHTML = ''; els.forEach((o, c) => { o.el.querySelector('.f').innerHTML = cardSVG(c); }); $('#tools').h = ''; render(S); } else if (S) lobby(); else { const n = $('#nm').value; home(); $('#nm').value = n; }
     return;

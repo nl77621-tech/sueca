@@ -196,3 +196,47 @@ test('away with turn pings on: one patient turn, then the bot carries on', () =>
     clearTimeout(r.timer);
   } finally { globalThis.setTimeout = real; }
 });
+
+test('advice: thousands of real situations, always legal and always true', async () => {
+  const seen = {}; const { r } = table({}, 1); const s = r.s;
+  for (let h = 0; h < 130; h++) {
+    s.phase = 'play';
+    while (s.phase !== 'handEnd') {
+      if (s.phase === 'trick') { r.clearTrick(); continue; }
+      const i = s.turn, v = r.view(i), led = v.trick.length ? E.suitOf(v.trick[0]) : -1, opts = E.legal(v.hand, led), n = v.trick.length;
+      if ((h * 7 + s.played.length) % 3 === 0) {
+        const a = E.advise(v), win = E.winnerIndex([...v.trick, a.c], v.trump) === n && n > 0, wi = n ? E.winnerIndex(v.trick, v.trump) : -1, mate = n >= 2 && wi === n - 2;
+        seen[a.k] = (seen[a.k] || 0) + 1;
+        assert.ok(E.REASONS.includes(a.k)); assert.ok(opts.includes(a.c), 'illegal advice');
+        const higherOut = [0, 1, 2, 3].some(j => j !== i && s.hands[j].some(x => E.suitOf(x) === E.suitOf(a.c) && E.rankOf(x) > E.rankOf(a.c)));
+        if (['leadBoss', 'leadTrumpBoss', 'winBoss', 'winSure', 'leadAce'].includes(a.k)) assert.ok(!higherOut, a.k);
+        if (['fill', 'fillLast', 'hold', 'mateHas', 'overtake', 'overLast'].includes(a.k)) assert.ok(mate, a.k);
+        if (['cut', 'cutLast', 'winLast', 'winSure', 'winBoss', 'winTry', 'overtake', 'overLast'].includes(a.k)) assert.ok(win, a.k);
+        if (['cantWin', 'mateNext'].includes(a.k)) assert.ok(!opts.some(x => E.winnerIndex([...v.trick, x], v.trump) === n), a.k);
+        if (['fillLast', 'winLast', 'cutLast', 'overLast'].includes(a.k)) assert.equal(n, 3);
+        if (a.k === 'forced') assert.equal(opts.length, 1);
+        if (a.k === 'duck') assert.ok(E.winnerIndex([...v.trick, a.save], v.trump) === n && !win && opts.includes(a.save));
+        if (a.k === 'leadCut') assert.ok(!s.hands[a.mate].some(x => E.suitOf(x) === a.s));
+        if (['leadLow', 'hold', 'mateHas'].includes(a.k)) assert.equal(a.p, 0);
+        if (a.pot !== undefined) assert.equal(a.pot, [...v.trick, a.c].reduce((q, x) => q + E.ptsOf(x), 0));
+        if (a.tip === 'void') assert.ok(v.hand.filter(x => E.suitOf(x) === E.suitOf(a.c)).length === 1 && v.hand.some(x => E.suitOf(x) === v.trump));
+        if (a.tip === 'risk') assert.ok(!s.hands[a.foe].some(x => E.suitOf(x) === a.s));
+      }
+      r.play(i, E.heuristic(s.hands[i], s.trick, s.trump));
+    }
+    r.newHand();
+  }
+});
+test('advice: only on your turn, only to you, and stable', () => {
+  const { r, s, sent } = spy({}, 2); const me = s.turn = s.leader = 0; void me;
+  r.handle(2, { t: 'advise' }); assert.equal(sent.length, 0);
+  for (let k = 0; k < 4; k++) r.handle(0, { t: 'advise' });
+  const got = sent.filter(x => x[1].t === 'advice'); assert.equal(got.length, 4); assert.ok(got.every(x => x[0] === 0 && x[1].a.c === got[0][1].a.c));
+  r.handle(0, { t: 'coach', on: true }); assert.equal(r.snapshot(2).seats[0].coach, true); assert.equal(r.snapshot(0).seats[2].coach, false);
+});
+
+test('every reason has its sentence in both languages', async () => {
+  const src = (await import('node:fs')).readFileSync(new URL('../public/i18n.js', import.meta.url), 'utf8');
+  for (const k of E.REASONS) assert.equal(src.split(`w_${k}:`).length, 3, k);
+  for (const k of ['void', 'risk']) assert.equal(src.split(`tip_${k}:`).length, 3, k);
+});

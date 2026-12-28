@@ -204,3 +204,61 @@ export function botPick(v, level = 'normal') {
   }
   return opts[b];
 }
+
+/* ---------- beginner mode ---------- */
+// Which card, and the reason for it, using only what this player can know: their own cards and what
+// has been played. `k` names the reason; the rest are the facts its sentence mentions.
+export const REASONS = ['only', 'forced', 'signal', 'leadAce', 'leadBoss', 'leadTrumpBoss', 'leadTrump', 'leadCut', 'leadLow', 'leadSim',
+  'fillLast', 'fill', 'hold', 'mateHas', 'overLast', 'overtake', 'cutLast', 'cut', 'winLast', 'winSure', 'winBoss', 'winTry', 'bet', 'mateNext', 'cantWin', 'duck', 'sim'];
+export function advise(v) {
+  const { hand, trick, trump, seat } = v, mate = (seat + 2) & 3;
+  const led = trick.length ? suitOf(trick[0]) : -1, opts = legal(hand, led);
+  const c = botPick(v, 'hard'), s = suitOf(c), p = ptsOf(c);
+  const seen = new Set([...v.played, ...hand]);
+  const boss = x => { for (let r = rankOf(x) + 1; r < 10; r++) if (!seen.has(suitOf(x) * 10 + r)) return false; return true; }; // nobody else can hold a stronger one
+  const others = hand.filter(x => x !== c), a = { c, s, p, mate };
+  const leftTrumps = []; for (let r = 0; r < 10; r++) if (!seen.has(trump * 10 + r)) leftTrumps.push(r);
+  const canCut = (i, su) => v.voids[i][su] && !v.voids[i][trump] && leftTrumps.length > 0 && v.counts[i] > 0;
+  const done = k => {
+    a.k = k;
+    // One extra thing worth learning, when it is true
+    const foe = [next(seat), (seat + 3) & 3].find(i => led < 0 && s !== trump && canCut(i, s));
+    if (['leadAce', 'leadBoss'].includes(k) && foe !== undefined) { a.tip = 'risk'; a.foe = foe; }
+    else if (s !== trump && others.length && !others.some(x => suitOf(x) === s) && others.some(x => suitOf(x) === trump) && !['only', 'forced', 'signal'].includes(k)) a.tip = 'void';
+    return a;
+  };
+  if (hand.length === 1) return done('only');
+  if (opts.length === 1) { a.s = led; return done('forced'); }
+  if (v.wish && obey(v, opts, led) === c) return done('signal');
+
+  if (led < 0) {
+    if (s === trump) return done(boss(c) ? 'leadTrumpBoss' : 'leadTrump');
+    if (rankOf(c) === 9) return done('leadAce');
+    if (boss(c)) return done('leadBoss');
+    if (canCut(mate, s)) return done('leadCut');
+    return done(p === 0 ? 'leadLow' : 'leadSim');
+  }
+
+  const n = trick.length, last = n === 3, wi = winnerIndex(trick, trump), mine = winnerIndex([...trick, c], trump) === n;
+  const mateWins = wi === n - 2, after = [];
+  for (let i = 1; i < 4 - n; i++) after.push((seat + i) & 3);
+  const foes = after.filter(i => teamOf(i) !== teamOf(seat)), mateNext = after.includes(mate);
+  const beat = opts.filter(x => winnerIndex([...trick, x], trump) === n);
+  Object.assign(a, { top: trick[wi], pot: trick.reduce((t, x) => t + ptsOf(x), 0) + p, led, foes });
+  if (mine) {
+    if (mateWins) return done(last ? 'overLast' : 'overtake');
+    const cutting = s === trump && led !== trump;
+    if (cutting) return done(last ? 'cutLast' : 'cut');
+    if (last) return done('winLast');
+    if (boss(c)) return done(s === trump ? 'winSure' : 'winBoss');
+    return done('winTry');
+  }
+  if (mateWins) {
+    if (p > 0) return done(last ? 'fillLast' : 'fill');
+    return done(!last && opts.some(x => ptsOf(x) > 0) ? 'hold' : 'mateHas');
+  }
+  if (mateNext && p > 0 && opts.some(x => ptsOf(x) < p)) return done('bet');
+  if (!beat.length) return done(p === Math.min(...opts.map(ptsOf)) ? (mateNext ? 'mateNext' : 'cantWin') : 'sim');
+  a.save = minBy(beat, x => cheap(x, trump));
+  return done(cheap(c, trump) < cheap(a.save, trump) ? 'duck' : 'sim');
+}
