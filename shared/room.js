@@ -16,6 +16,9 @@ const GRACE = 20000, HOLD = 100000;
 const cleanName = n => String(n ?? '').replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069<>]/g, '').trim().slice(0, 14);
 const cleanAv = a => Number.isInteger(a) && a >= 0 && a < 8 ? a : 0;
 
+// How long a result stays up: the beads land, a moment to read it, then the next deal.
+const showFor = r => 3800 + 420 * r.gain + (r.match >= 0 ? 2000 : 0) + (r.kind === 'renuncia' ? 1200 : 0);
+
 export class Room {
   constructor({ code, send, onChange, canPing, timeScale = 1 }) {
     this.code = code; this.send = send || (() => {}); this.onChange = onChange || (() => {});
@@ -44,7 +47,7 @@ export class Room {
       s.seats[i] = { name: this.unique(cleanName(name) || 'Jogador', i), av: cleanAv(av), token, bot: false };
     }
     const p = s.seats[i];
-    if (s.phase === 'handEnd' && !this.anyLive()) s.endAt = Math.max(s.endAt || 0, Date.now() + 10000); // time to read the result
+    if (s.phase === 'handEnd' && !this.anyLive()) s.endAt = Math.max(s.endAt || 0, Date.now() + 5000); // time to read the result
     p.coach = coach === true;
     p.on = true; p.left = 0; p.hold = 0; p.missed = false; p.cid = ++this.cid; p.mic = false; p.cam = false;
     if (s.host < 0 || !this.isLive(s.host)) s.host = i;
@@ -99,8 +102,13 @@ export class Room {
         return this.newHand();
       case 'play': return this.play(i, m.c);
       case 'renuncia': return this.accuse(i);
-      case 'ready':
-        if (s.phase !== 'handEnd') return;
+      case 'pause': // freezes the table for everyone; anyone sitting there can start it again
+        if (s.phase === 'lobby' || s.paused) return;
+        s.paused = { by: i, name: me.name, at: Date.now() };
+        return this.update();
+      case 'resume': return this.resume();
+      case 'ready': // phones still running an older version have a button for this
+        if (s.phase !== 'handEnd' || s.paused) return;
         me.ready = true;
         if ([0, 1, 2, 3].every(k => !this.isLive(k) || s.seats[k].ready)) return this.newHand();
         return this.update();
@@ -124,7 +132,7 @@ export class Room {
         if (me.coach === !!m.on) return;
         me.coach = !!m.on; return this.broadcast();
       case 'advise': { // the same question on the same turn always gets the same answer
-        if (s.phase !== 'play' || s.turn !== i) return;
+        if (s.phase !== 'play' || s.paused || s.turn !== i) return;
         const key = `${s.handNo}:${s.played.length}:${s.wish[(i + 2) & 3]?.at || 0}`;
         if (this.tip?.key !== key) this.tip = { key, a: advise(this.view(i)) };
         return this.send(i, { t: 'advice', at: s.played.length, a: this.tip.a });
@@ -135,9 +143,17 @@ export class Room {
     }
   }
 
+  resume() {
+    const s = this.s, p = s.paused; if (!p) return;
+    const now = Date.now(), gap = now - p.at; s.paused = null; // every clock picks up where it stopped
+    if (s.turnAt) s.turnAt += gap;
+    if (s.phase === 'handEnd') s.endAt = now + Math.max(2000, (s.endAt || 0) - p.at);
+    for (const q of s.seats) if (q && !q.bot) { if (!q.on) q.left = now; if (q.hold > p.at) q.hold += gap; }
+    this.update();
+  }
   signal(i, g, asBot = false) {
     const s = this.s, me = s.seats[i], sig = SIGNALS[g], mate = (i + 2) & 3;
-    if (!Number.isInteger(g) || !sig || !['partner', 'open'].includes(s.opts.signals) || !['deal', 'play', 'trick'].includes(s.phase)) return;
+    if (s.paused || !Number.isInteger(g) || !sig || !['partner', 'open'].includes(s.opts.signals) || !['deal', 'play', 'trick'].includes(s.phase)) return;
     const now = Date.now(); me.sigs = (me.sigs || []).filter(x => now - x < 10000);
     if (!asBot && (me.sigs.length >= 10 || now - (me.sigs.at(-1) || 0) < 250)) return;
     me.sigs.push(now);
@@ -182,7 +198,7 @@ export class Room {
 
   play(i, c, auto = false) {
     const s = this.s;
-    if (s.phase !== 'play' || s.turn !== i || !Number.isInteger(c)) return;
+    if (s.phase !== 'play' || s.paused || s.turn !== i || !Number.isInteger(c)) return;
     const h = s.hands[i], led = s.trick.length ? suitOf(s.trick[0]) : -1;
     if (!h.includes(c)) return;
     const follows = led < 0 || suitOf(c) === led || !h.some(x => suitOf(x) === led);
@@ -222,7 +238,7 @@ export class Room {
 
   accuse(i) {
     const s = this.s;
-    if (!s.opts.renuncia || (s.phase !== 'play' && s.phase !== 'trick')) return;
+    if (s.paused || !s.opts.renuncia || (s.phase !== 'play' && s.phase !== 'trick')) return;
     const hit = s.revokes.find(r => teamOf(r.seat) !== teamOf(i));
     const win = hit ? teamOf(i) : 1 - teamOf(i);
     this.finish({ win, base: 4, kind: 'renuncia', caller: i, hit: hit || null });
@@ -247,7 +263,7 @@ export class Room {
       names: s.seats.map(p => p.name), revokes: s.revokes.map(x => ({ seat: x.seat, c: x.c })),
       kind: r.kind, win: r.win, pts: s.pts.slice(), caller: r.caller ?? -1,
     };
-    s.result = r; s.phase = 'handEnd'; s.endAt = Date.now() + (t.won >= 0 ? 45000 : 25000); s.turn = -1; s.trick = [];
+    s.result = r; s.phase = 'handEnd'; s.endAt = Date.now() + showFor(r); s.turn = -1; s.trick = [];
     s.seats.forEach(p => { p.ready = false; });
     this.update();
   }
@@ -267,11 +283,11 @@ export class Room {
   arm() {
     clearTimeout(this.timer); this.timer = null;
     const s = this.s; s.deadline = 0;
-    if (s.phase === 'lobby' || !this.anyLive()) return;
+    if (s.phase === 'lobby' || s.paused || !this.anyLive()) return;
     const go = (ms, f) => { this.timer = setTimeout(f, ms * this.k); this.timer.unref?.(); };
     const quick = s.opts.speed === 'fast' ? 0.55 : 1;
     if (s.phase === 'deal') return go(2700, () => { s.phase = 'play'; this.update(); });
-    if (s.phase === 'handEnd') { // one fixed deadline, and never wait for someone who has left
+    if (s.phase === 'handEnd') { // the result plays, then the next deal starts by itself
       const here = [0, 1, 2, 3].filter(k => this.isLive(k)), all = here.every(k => s.seats[k].ready);
       const wait = all ? 600 : Math.max(1000, (s.endAt || 0) - Date.now());
       s.deadline = all ? 0 : wait; return go(wait, () => { if (s.phase === 'handEnd') this.newHand(); });
@@ -315,7 +331,7 @@ export class Room {
       hand: mine, legal: s.phase === 'play' && s.turn === i ? (s.opts.renuncia ? mine : legal(mine, led)) : [],
       trick: s.trick, leader: s.leader, turn: s.turn, trump: s.trump, trumpCard: s.trumpCard, trumpUp: upTrump,
       dealer: s.dealer, handNo: s.handNo, trickNo: s.trickNo, last: s.last, tricks: s.tricks || [], prev: s.prev || null,
-      pts: s.opts.count || s.phase === 'handEnd' ? s.pts : null, took: s.took, mult: s.mult, tally: s.tally, result: s.result, left: s.deadline,
+      pts: s.opts.count || s.phase === 'handEnd' ? s.pts : null, took: s.took, mult: s.mult, tally: s.tally, result: s.result, left: s.deadline, paused: s.paused ? { by: s.paused.by, name: s.paused.name } : null,
     });
   }
   broadcast() { for (let i = 0; i < 4; i++) if (this.isLive(i)) this.send(i, this.snapshot(i)); }

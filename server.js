@@ -70,7 +70,7 @@ const PING = {
 // Ping whoever is up, once per turn, if they are away: app in the background, or just dropped off.
 function nudge(room) {
   const s = room.s;
-  if (s.phase !== 'play' || s.turn < 0) return;
+  if (s.phase !== 'play' || s.paused || s.turn < 0) return;
   const p = s.seats[s.turn], sub = p && !p.bot && subs.get(p.token);
   if (!sub) return;
   const away = p.on ? conns.get(`${room.code}:${p.token}`)?.away : !p.missed && s.deadline > 0;

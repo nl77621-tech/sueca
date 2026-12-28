@@ -240,3 +240,31 @@ test('every reason has its sentence in both languages', async () => {
   for (const k of E.REASONS) assert.equal(src.split(`w_${k}:`).length, 3, k);
   for (const k of ['void', 'risk']) assert.equal(src.split(`tip_${k}:`).length, 3, k);
 });
+
+test('the next hand deals itself a few seconds after the result', () => {
+  const real = globalThis.setTimeout; const timers = []; globalThis.setTimeout = (f, n) => { timers.push([f, n]); return real(() => {}, 0); };
+  try {
+    const r = new Room({ code: 'T' }); r.join({ name: 'A', token: 'a' }); r.join({ name: 'B', token: 'b' }); r.handle(0, { t: 'start' }); const s = r.s;
+    const over = (win, pts, base, kind) => { s.pts = pts; r.finish({ win, base, kind }); const [f, ms] = timers.at(-1); const n = s.handNo; f(); assert.equal(s.handNo, n + 1); assert.equal(s.phase, 'deal'); return ms; };
+    assert.ok(over(1, [58, 62], 1, 'single') <= 4300); assert.ok(over(-1, [60, 60], 0, 'tie') <= 4300);
+    const m = over(1, [0, 120], 4, 'bandeira'); assert.ok(m > 6000 && m < 8000, String(m));
+  } finally { globalThis.setTimeout = real; }
+});
+test('pause freezes everything, and every clock picks up where it stopped', () => {
+  const real = globalThis.setTimeout, now = Date.now; let at = now(), pending = null; Date.now = () => at;
+  globalThis.setTimeout = (f, n) => { pending = [f, n]; return real(() => {}, 0); };
+  const armed = f => { pending = null; f(); return pending; };
+  try {
+    const r = new Room({ code: 'T' }); r.join({ name: 'A', token: 'a' }); r.join({ name: 'B', token: 'b' });
+    r.handle(0, { t: 'pause' }); assert.ok(!r.s.paused); // nothing to pause in the lobby
+    r.handle(0, { t: 'start' }); const s = r.s; s.phase = 'play'; s.turn = s.leader = 0; s.turnKey = ''; r.arm(); at += 20000;
+    assert.equal(armed(() => r.handle(2, { t: 'pause' })), null); assert.deepEqual(r.snapshot(0).paused, { by: 2, name: 'B' });
+    const c = s.hands[0][0]; r.handle(0, { t: 'play', c }); assert.equal(s.trick.length, 0);
+    assert.equal(armed(() => { r.drop(2); at += 600000; r.join({ token: 'b' }); }), null); // still frozen after someone leaves and returns
+    const back = armed(() => r.handle(0, { t: 'resume' })); assert.equal(back[1], 40000); // 20 of 60 seconds were used
+    r.handle(0, { t: 'play', c }); assert.equal(s.trick.length, 1);
+    s.turn = 3; r.arm(); assert.equal(armed(() => r.handle(0, { t: 'pause' })), null); assert.ok(armed(() => r.handle(2, { t: 'resume' }))); // bots stop and start too
+    s.pts = [58, 62]; r.finish({ win: 1, base: 1, kind: 'single' }); at += 1000; assert.equal(armed(() => r.handle(0, { t: 'pause' })), null);
+    at += 900000; const left = armed(() => r.handle(0, { t: 'resume' }))[1]; assert.ok(left >= 2000 && left < 4300);
+  } finally { globalThis.setTimeout = real; Date.now = now; }
+});

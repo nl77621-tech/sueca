@@ -30,7 +30,7 @@ const ICON = {
   share: '<path d="M12 15V4M8 7.5 12 3.5l4 4M6 11H5v9h14v-9h-1"/>',
   chat: '<path d="M4 5h16v11h-9l-5 4v-4H4z"/>', mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/>',
   cam: '<rect x="3" y="6" width="12" height="12" rx="2"/><path d="m15 11 6-3.5v9L15 13"/>',
-  micoff: '<path d="M9 9v2a3 3 0 0 0 4.5 2.6M15 10V6a3 3 0 0 0-5.7-1.3M5.5 11.5a6.5 6.5 0 0 0 10 5.5M18.5 11.5c0 1-.2 2-.6 2.800M12 18v3M4 3l16 18"/>', camoff: '<path d="M7 6h6a2 2 0 0 1 2 2v3l6-3.5v9l-4-2.300M15 15v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8c0-.8.4-1.4 1-1.7M3 3l18 18"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>', bulb: '<path d="M9 17h6M10 20.5h4M8.5 14.5A6 6 0 1 1 15.5 14.5L15 17H9z"/>', hand: '<path d="M8 13V6.5a1.6 1.6 0 0 1 3.2 0V11M11.2 10.5V4.6a1.6 1.6 0 0 1 3.2 0v6M14.4 11V6.2a1.6 1.6 0 0 1 3.2 0V14c0 4-2.4 6.5-6 6.5-3 0-4.4-1.4-5.9-4.2L4 13.2c-.6-1.2 1-2.3 2-1.3L8 14"/>', flag: '<path d="M6 21V4h12l-3 4 3 4H6"/>', back: '<path d="m15 5-7 7 7 7"/>', fwd: '<path d="m9 5 7 7-7 7"/>',
+  micoff: '<path d="M9 9v2a3 3 0 0 0 4.5 2.6M15 10V6a3 3 0 0 0-5.7-1.3M5.5 11.5a6.5 6.5 0 0 0 10 5.5M18.5 11.5c0 1-.2 2-.6 2.800M12 18v3M4 3l16 18"/>', camoff: '<path d="M7 6h6a2 2 0 0 1 2 2v3l6-3.5v9l-4-2.300M15 15v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8c0-.8.4-1.4 1-1.7M3 3l18 18"/>', pause: '<path d="M8.5 5.5v13M15.5 5.5v13" stroke-width="3.4"/>', go: '<path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>', bulb: '<path d="M9 17h6M10 20.5h4M8.5 14.5A6 6 0 1 1 15.5 14.5L15 17H9z"/>', hand: '<path d="M8 13V6.5a1.6 1.6 0 0 1 3.2 0V11M11.2 10.5V4.6a1.6 1.6 0 0 1 3.2 0v6M14.4 11V6.2a1.6 1.6 0 0 1 3.2 0V14c0 4-2.4 6.5-6 6.5-3 0-4.4-1.4-5.9-4.2L4 13.2c-.6-1.2 1-2.3 2-1.3L8 14"/>', flag: '<path d="M6 21V4h12l-3 4 3 4H6"/>', back: '<path d="m15 5-7 7 7 7"/>', fwd: '<path d="m9 5 7 7-7 7"/>',
 };
 const icon = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[k]}</svg>`;
 
@@ -237,6 +237,7 @@ function measure() {
   const tb = $('#table').style, tT = land ? bar + 26 : bar + 44, tB = handY - h / 2 - (land ? -30 : 88);
   tb.left = (land ? W * .1 : 26) + sl + 'px'; tb.right = (land ? W * .1 : 26) + sr + 'px'; tb.top = tT + 'px'; tb.height = tB - tT + 'px'; b.style.setProperty('--cy', cy + 'px'); b.style.setProperty('--iw', Math.min(W, tB - tT) * .36 + 'px');
   b.classList.toggle('land', land); b.style.setProperty('--cw', w + 'px');
+  { const q = $('#pause').style; q.left = 10 + sl + 'px'; q.top = bar + (night ? 6 : 14) + 'px'; }
   $('#sig').style.bottom = (land ? sb + 10 : H - handY + h / 2 + 70) + 'px'; $('#sig').style.right = land ? sr + 112 + 'px' : '';
   { const c = $('#coach').style; c.bottom = Math.max(sb, 6) + 'px'; c.width = Math.min(land ? W - sl - sr - 230 : W - 16, 540) + 'px'; }
   document.documentElement.style.setProperty('--tb', H - handY + h / 2 + dock + 24 + 'px');
@@ -334,7 +335,8 @@ function render(p) {
     setTimeout(() => { const o = els.get(c); if (o && S?.phase === 'trick') { o.el.classList.add('win'); o.el.style.zIndex = 60; if (S.last.pts && S.opts.count) plus(S.last.winner, S.last.pts); } }, 420);
   }
   if (myTurn && (!p || p.turn !== S.turn || p.phase !== 'play')) { snd('turn'); buzz(25); }
-  drawBar(); drawSeats(); drawDock(); spotlight(); coachTurn();
+  drawBar(); drawSeats(); drawDock(); spotlight(); drawPause(); coachTurn();
+  if (S.paused && !p?.paused && p && S.paused.by !== S.you) snd('say');
   if (S.phase === 'handEnd') { const again = p?.phase === 'handEnd'; if (again) drawOver(false); else { clearTimeout(overT); overT = setTimeout(() => S?.phase === 'handEnd' && drawOver(true), p ? 650 : 0); } }
   else { clearTimeout(overT); $('#over').hidden = true; }
 }
@@ -438,7 +440,7 @@ function bubble(i, txt) {
 /* ---------- beginner mode: what to play, and why ---------- */
 const tip = { at: '', a: null, hide: '', wait: '' }; // advice belongs to one turn; `at` says which
 const coachSeg = () => seg('me.coach', me.coach, [['off', t('coachOff')], ['ask', t('coachAsk')], ['always', t('coachAlways')]]);
-const turnKey = () => S && S.phase === 'play' && S.turn === S.you && pending < 0 ? `${S.handNo}:${10 - S.hand.length}` : '';
+const turnKey = () => S && S.phase === 'play' && S.turn === S.you && !S.paused && pending < 0 ? `${S.handNo}:${10 - S.hand.length}` : '';
 function askAdvice() { const k = turnKey(); if (!k) return S && toast(t('notTurn')); tip.hide = ''; tip.wait = k; send({ t: 'advise' }); drawCoach(); }
 function gotAdvice(m) {
   if (!turnKey() || !S.hand.includes(m.a.c)) return;
@@ -503,7 +505,7 @@ function drawOver(first) {
       ${r.kind === 'renuncia' ? '' : `<div class="score"><div class="k0 ${r.win === 1 - a ? 'lose' : ''}"><small>${t('us')}</small>${r.pts[a]}</div><div class="k1 ${won ? 'lose' : ''}"><small>${t('them')}</small>${r.pts[1 - a]}</div></div>`}
       <p>${text}${over ? ` ${t('matches', mc)}` : ''}</p></div>
       <div class="bigtally">${T.svg}</div>
-      <div><button class="btn main" data-a="ready">${t(over ? 'nextMatch' : 'nextHand')}</button>${S.prev ? `<button class="btn ghost" data-a="replay">${t('replayHand')}</button>` : ''}<p class="waiting"></p></div></div>`;
+      <div class="ctl"></div></div>`;
     box.hidden = false; closeSheet();
     if (r.win >= 0) for (let i = 0; i < Math.max(1, r.gain); i++) setTimeout(() => S?.phase === 'handEnd' && snd('pen'), 550 + i * 420);
     if (won && (over || r.kind === 'bandeira')) { snd('big'); party(); buzz([40, 60, 40, 60, 120]); } else snd(won ? 'good' : r.win < 0 ? 'turn' : 'bad');
@@ -512,13 +514,19 @@ function drawOver(first) {
       if (store.get('counted', '') !== key) { store.set('counted', key); stats.p++; if (won) stats.w++; if (won && r.kind === 'bandeira') stats.b++; store.set('stats', stats); }
     }
   }
-  const mine = S.seats[S.you].ready, slow = S.seats.filter(x => !x.bot && x.on && !x.ready).map(x => esc(x.name));
-  const bt = box.querySelector('[data-a=ready]'); if (bt) bt.disabled = mine;
-  const wt = box.querySelector('.waiting'); clearInterval(countT);
-  if (wt) {
-    const end = Date.now() + (S.left || 0), who = mine && slow.length ? t('waitingFor', { n: slow.join(', ') }) + '. ' : '';
-    const f = () => { const s = Math.ceil((end - Date.now()) / 1000); wt.innerHTML = who + (S?.left && s > 0 ? t('startsIn', { s }) : ''); }; f(); countT = setInterval(f, 500);
-  }
+  // Underneath: a bar that runs down to the next deal, or who paused.
+  const ctl = box.querySelector('.ctl'); if (!ctl) return;
+  if (first) box.total = S.left || 1;
+  const key = S.paused ? 'p' + S.paused.name : 'r'; if (!first && ctl.k === key) return; ctl.k = key;
+  ctl.innerHTML = S.paused ? `<p class="who">${pausedBy()}</p><button class="btn main" data-a="resume">${icon('go')}${t('resume')}</button>`
+    : `<div class="next"><span>${t(over ? 'nextMatch' : 'nextHand')}</span><i><b style="--f:${Math.min(1, (S.left || 0) / box.total)};animation-duration:${S.left || 0}ms"></b></i></div>`;
+  ctl.innerHTML += `<div class="pairs">${S.paused ? '' : `<button class="btn ghost" data-a="pause">${t('pause')}</button>`}${S.prev ? `<button class="btn ghost" data-a="replay">${t('replayHand')}</button>` : ''}</div>`;
+}
+const pausedBy = () => S.paused.by === S.you ? t('pausedYou') : t('pausedBy', { n: esc(S.paused.name) });
+function drawPause() {
+  const on = !!S.paused, mid = on && S.phase !== 'handEnd', e = $('#paused');
+  $('#game').classList.toggle('stopped', mid); $('#pause').innerHTML = icon(on ? 'go' : 'pause'); $('#pause').setAttribute('aria-label', t(on ? 'resume' : 'pause'));
+  e.hidden = !mid; if (mid) e.innerHTML = `<div class="pcard"><span class="big">${icon('pause')}</span><h2>${t('pausedT')}</h2><p>${S.solo ? t('pausedSolo') : `<b>${pausedBy()}.</b> ${t('pausedS')}`}</p><button class="btn main" data-a="resume">${icon('go')}${t('resume')}</button></div>`;
 }
 function party() { // shards of tile
   if (lostPointer.matches) return;
@@ -539,6 +547,7 @@ function party() { // shards of tile
 
 /* ---------- playing a card: tap twice, or throw it ---------- */
 function playCard(c) {
+  if (S.paused) return false;
   if (S.phase !== 'play' || S.turn !== S.you) { toast(t('notTurn')); return false; }
   if (pending >= 0) return false;
   if (!S.legal.includes(c)) { toast(t('mustFollow', { s: t(SUITS[suitOf(S.trick[0])]) })); buzz([20, 40, 20]); return false; }
@@ -711,10 +720,8 @@ const ACT = {
   sitAt(b) { const i = +b.dataset.i; if (i !== S.you && (!S.seats[i] || S.you === S.host)) send({ t: 'sit', seat: i }); },
   askLeave() { openSheet(`<h2>${t('leaveQ')}</h2>${S?.phase !== 'lobby' && !S?.solo ? `<p>${t('leaveS')}</p>` : ''}<div class="stack" style="margin-top:14px"><button class="btn warn" data-a="leaveNow">${t('leave')}</button><button class="btn main" data-a="close">${t('stay')}</button></div>`); },
   leaveNow: leave,
-  ready(b) { // keeps asking until the table has heard it, so a tap is never lost to a weak signal
-    b.disabled = true; const hand = S.handNo; let n = 0;
-    (function ask() { if (!S || S.phase !== 'handEnd' || S.handNo !== hand || S.seats[S.you].ready) return; send({ t: 'ready' }); if (n++ < 20) setTimeout(ask, 1500); else b.disabled = false; })();
-  }, hint() { askAdvice(); }, coachAsk() { askAdvice(); }, coachHide() { tip.hide = turnKey(); drawCoach(); },
+  pause() { closeSheet(); send({ t: S.paused ? 'resume' : 'pause' }); }, resume() { send({ t: 'resume' }); },
+  hint() { askAdvice(); }, coachAsk() { askAdvice(); }, coachHide() { tip.hide = turnKey(); drawCoach(); },
   coachInfo() { openSheet(`<h2>${t('coach')}</h2><p>${t('coachS')}</p><div class="opts" style="margin:20px 0 14px">${coachSeg()}</div><p>${t('coachNote')}</p><button class="btn main" data-a="close" style="margin-top:14px">${t('done')}</button>`, 'coach'); },
   say() { openSheet(`<h2>${t('say')}</h2><div class="says">${SAY.map(([a, b], i) => `<button class="btn" data-a="sayIt" data-i="${i}">${a}${lang() === 'en' && b ? `<small>${b}</small>` : ''}</button>`).join('')}</div>`); },
   sayIt(b) { closeSheet(); send({ t: 'say', p: +b.dataset.i }); },
@@ -752,7 +759,7 @@ addEventListener('click', e => {
   ACT[b.dataset.a]?.(b);
 });
 $('#slip').onclick = () => { const T = tallySVG(S.tally, S.you, { show: 5, names: [t('us'), t('them')] }); openSheet(`<h2>${t('sheet')}</h2><div class="bigtally">${T.svg}</div><p>${t('sheetS')} ${t('matches', matchCount())}</p><button class="btn main" data-a="close" style="margin-top:12px">${t('done')}</button>`); };
-$('#call').innerHTML = icon('flag'); $('#menu').innerHTML = icon('menu'); $('#menu').onclick = settingsSheet;
+$('#call').innerHTML = icon('flag'); $('#pause').innerHTML = icon('pause'); $('#menu').innerHTML = icon('menu'); $('#menu').onclick = settingsSheet;
 addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'cd') ACT.join(); if (e.key === 'Enter' && e.target.id === 'nm') e.target.blur(); });
 addEventListener('pointerdown', unlock, { capture: true }); addEventListener('touchend', unlock, { capture: true, passive: true });
 document.addEventListener('gesturestart', e => e.preventDefault());
