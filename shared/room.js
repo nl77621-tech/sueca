@@ -5,13 +5,13 @@ export const BOT_NAMES = ['Zé', 'Dona Fátima', 'Sr. Américo', 'Tia Lurdes', '
 export const PHRASES = 12;
 // The twelve traditional signals, by index: four suits, five cards, knock, cut, nothing.
 export const SIGNALS = [{ suit: 1 }, { suit: 2 }, { suit: 3 }, { suit: 0 }, { rank: 9 }, { rank: 8 }, { rank: 7 }, { rank: 6 }, { rank: 5 }, { knock: true }, { cut: true }, { none: true }];
-export const DEFAULT_OPTS = { level: 'normal', count: true, renuncia: false, tie: 'none', clock: 60, speed: 'normal', signals: 'off' };
+export const DEFAULT_OPTS = { level: 'normal', count: true, renuncia: false, tie: 'none', clock: 60, speed: 'normal', signals: 'off', watch: true };
 const ALLOWED = {
   level: ['easy', 'normal', 'hard'], count: [true, false], renuncia: [true, false],
-  tie: ['none', 'double'], clock: [0, 30, 60], speed: ['normal', 'fast'], signals: ['off', 'partner', 'open'],
+  tie: ['none', 'double'], clock: [0, 30, 60], speed: ['normal', 'fast'], signals: ['off', 'partner', 'open'], watch: [true, false],
 };
 // These can change while a game is running; the rest would be unfair to switch halfway.
-const ANYTIME = ['level', 'speed', 'clock', 'count', 'signals'];
+const ANYTIME = ['level', 'speed', 'clock', 'count', 'signals', 'watch'];
 const GRACE = 20000, HOLD = 100000, TOUR_PAUSE = 120000;
 export const cleanName = (n, max = 14) => String(n ?? '').replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069<>]/g, '').trim().slice(0, max);
 export const cleanAv = a => Number.isInteger(a) && a >= 0 && a < 8 ? a : 0;
@@ -20,7 +20,8 @@ export const cleanAv = a => Number.isInteger(a) && a >= 0 && a < 8 ? a : 0;
 const showFor = r => 3800 + 420 * r.gain + (r.match >= 0 ? 2000 : 0) + (r.over ? 1500 : 0) + (r.kind === 'renuncia' ? 1200 : 0);
 
 export class Room {
-  constructor({ code, send, onChange, canPing, onOver, watch, timeScale = 1 }) {
+  constructor({ code, send, onChange, canPing, onOver, watch, eyes, timeScale = 1 }) {
+    this.eyes = eyes || (() => []); // names of the people looking on
     this.onOver = onOver || (() => {}); this.watch = watch || null; // a tournament table reports its result, and others may look on
     this.code = code; this.send = send || (() => {}); this.onChange = onChange || (() => {});
     this.canPing = canPing || (() => false); // does this player get a ping when it's their turn
@@ -343,6 +344,7 @@ export class Room {
     };
     if (s.tour) o.tour = { ...s.tour, wins: this.wins(), over: !!s.over };
     if (look) o.watch = true;
+    const eyes = this.eyes(); if (eyes.length) o.eyes = eyes;
     if (!live) return o;
     const mine = look ? [] : s.hands[i], led = s.trick.length ? suitOf(s.trick[0]) : -1;
     const upTrump = s.trickNo === 0 && s.phase !== 'handEnd' && !s.played.includes(s.trumpCard);

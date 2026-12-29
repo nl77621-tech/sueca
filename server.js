@@ -6,10 +6,10 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import qrcode from 'qrcode-generator';
-import { Room } from './shared/room.js';
+import { Room, cleanName } from './shared/room.js';
 import { Tour } from './shared/tourney.js';
 import { vapidKeys, sendPush, cleanSub } from './push.js';
-import { Crew, okToken } from './crew.js';
+import { Crew, okToken, idOf } from './crew.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 3000;
@@ -33,9 +33,10 @@ function wire(code) {
       const ws = p?.token && conns.get(`${code}:${p.token}`);
       if (ws?.readyState === 1) ws.send(JSON.stringify(m));
     },
-    onChange: r => { saveSoon(); nudge(r); together(r); if (r.s.tour) tours.get(r.s.tour.code)?.score(r.s.tour.match, r.wins(), r.games()); },
+    onChange: r => { saveSoon(); nudge(r); together(r); playing(r); if (r.s.tour) tours.get(r.s.tour.code)?.score(r.s.tour.match, r.wins(), r.games()); },
     canPing: p => subs.has(p.token),
     watch(make) { const w = lookers.get(code); if (!w?.size) return; const m = JSON.stringify(make()); for (const ws of w) if (ws.readyState === 1) ws.send(m); },
+    eyes: () => [...lookers.get(code) || []].map(w => w.nick).filter(Boolean),
     onOver: matchOver,
   };
 }
@@ -153,10 +154,36 @@ function together(r) {
   if (s.length > 1 && metAt.get(r) !== key) { metAt.set(r, key); crew.met(s); }
 }
 for (const r of rooms.values()) if (crewWas.people === undefined) together(r); // people who played before there was a list
+// A table starts, or starts up again after a long break: the crew of whoever is playing hears about it.
+const FRESH = 45 * 60e3;
+function playing(r) {
+  const s = r.s, now = Date.now(); if (s.phase === 'lobby' || s.tour) return;
+  if (s.opts.watch === false) for (const w of [...lookers.get(r.code) || []]) w.shut?.('watchOff');
+  if (!r.anyLive()) return;
+  const cold = !s.activeAt || now - s.activeAt > FRESH; s.activeAt = now; if (!cold) return;
+  const free = s.seats.filter(p => !p || p.bot).length, watch = s.opts.watch !== false; if (!free && !watch) return;
+  for (const [to, names] of crew.audience(s.seats.filter(p => p?.token && p.on).map(p => p.token))) {
+    const sub = subs.get(to); if (!sub?.starts || asleep(sub.tz) || sockets(to).some(w => !w.away) || !crew.mayTell(to, r.code)) continue;
+    const w = words(to);
+    ping(to, { title: w.play(names), body: w.come2(free, watch), url: `/t/${r.code}?c=${watch ? 2 : 1}`, tag: `on-${r.code}`, news: true, acts: [free && { action: 'sit', title: w.sit }, watch && { action: 'watch', title: w.look }].filter(Boolean) }, { ttl: 900, topic: `on${r.code}` });
+  }
+}
+const asleep = tz => { try { const h = +new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: tz }).format(); return h >= 23 || h < 8; } catch { return false; } };
+const liveFor = token => { // tables where someone from your crew is playing right now
+  const mine = new Set(crew.mates(token).map(m => m.id)); if (!mine.size) return [];
+  const out = [];
+  for (const r of rooms.values()) {
+    const s = r.s; if (s.phase === 'lobby' || s.tour || !r.anyLive() || s.seats.some(p => p?.token === token && p.on)) continue;
+    const names = s.seats.filter(p => p?.token && p.on && mine.has(idOf(p.token)) && crew.people.get(p.token)?.tell !== false).map(p => p.name), free = s.seats.filter(p => !p || p.bot).length, watch = s.opts.watch !== false;
+    if (names.length && (free || watch)) out.push({ code: r.code, names, free, watch });
+  }
+  return out;
+};
 const seatsFor = (code, token) => { const s = rooms.get(code)?.s; return !s || s.tour || !s.seats.some(p => p && !p.bot) ? 0 : s.seats.some(p => p?.token === token && p.on) ? 0 : s.seats.filter(p => !p || p.bot).length; };
+const list = (a, and) => a.length < 2 ? a[0] : `${a.slice(0, -1).join(', ')} ${and} ${a.at(-1)}`;
 const WORDS = {
-  en: { want: n => `${n} wants a game of Sueca`, seats: k => `${k === 1 ? '1 seat' : `${k} seats`} open. Tap to sit down.`, yes: "I'm in", no: 'Not now', sat: n => `${n} sat down`, come: 'Your table is waiting for you.' },
-  pt: { want: n => `${n} quer jogar à Sueca`, seats: k => `${k === 1 ? 'Há 1 lugar' : `Há ${k} lugares`} à mesa. Toca para te sentares.`, yes: 'Vou já', no: 'Agora não', sat: n => `${n} sentou-se`, come: 'A tua mesa está à tua espera.' },
+  en: { want: n => `${n} wants a game of Sueca`, seats: k => `${k === 1 ? '1 seat' : `${k} seats`} open. Tap to sit down.`, yes: "I'm in", no: 'Not now', sat: n => `${n} sat down`, come: 'Your table is waiting for you.', play: a => `${list(a, 'and')} ${a.length > 1 ? 'are' : 'is'} playing Sueca`, come2: (k, w) => (k ? `${k === 1 ? '1 seat' : `${k} seats`} free. ` : '') + (k && w ? 'Tap to watch or sit down.' : k ? 'Tap to sit down.' : 'Tap to watch.'), sit: 'Sit down', look: 'Watch' },
+  pt: { want: n => `${n} quer jogar à Sueca`, seats: k => `${k === 1 ? 'Há 1 lugar' : `Há ${k} lugares`} à mesa. Toca para te sentares.`, yes: 'Vou já', no: 'Agora não', sat: n => `${n} sentou-se`, come: 'A tua mesa está à tua espera.', play: a => `${list(a, 'e')} ${a.length > 1 ? 'estão' : 'está'} a jogar à Sueca`, come2: (k, w) => (k ? `${k === 1 ? 'Há 1 lugar livre' : `Há ${k} lugares livres`}. ` : '') + (k && w ? 'Toca para ver ou sentar.' : k ? 'Toca para te sentares.' : 'Toca para ver.'), sit: 'Sentar', look: 'Ver' },
 };
 const words = token => WORDS[subs.get(token)?.lang] || WORDS.en;
 function tellCaller(code) { const c = crew.calls.get(code); if (!c) return; for (const by of new Set([...c.to.values()].map(e => e.by))) { const ws = conns.get(`${code}:${by}`); if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'called', to: crew.status(code, by) })); } }
@@ -180,13 +207,13 @@ function answered(room, token) { // someone who was called sat down
 }
 function setSub(token, m) {
   const sub = m.sub === null ? null : cleanSub(m.sub);
-  if (sub) subs.set(token, { sub, lang: m.lang === 'pt' ? 'pt' : 'en', turn: m.turn !== false, calls: m.calls === true, at: Date.now() }); else if (m.sub === null) subs.delete(token); else return;
+  if (sub) subs.set(token, { sub, lang: m.lang === 'pt' ? 'pt' : 'en', turn: m.turn !== false, calls: m.calls === true, starts: m.starts === true, tz: String(m.tz || '').slice(0, 40), at: Date.now() }); else if (m.sub === null) subs.delete(token); else return;
   if (subs.size > 20000) subs.delete(subs.keys().next().value);
   saveSubs();
 }
 // Small requests from the front page, where there is no table to be connected to.
 const POSTS = {
-  '/crew'(m) { crew.person(m.token, m); if (m.key) { crew.leaveKey(m.token, m.key); crew.onChange(); } return { mates: crew.mates(m.token), calls: crew.waiting(m.token, seatsFor) }; },
+  '/crew'(m) { crew.person(m.token, m); if (m.key) { crew.leaveKey(m.token, m.key); crew.onChange(); } return { mates: crew.mates(m.token), calls: crew.waiting(m.token, seatsFor), live: liveFor(m.token) }; },
   '/crew/push'(m) { setSub(m.token, m); return { ok: true }; },
   '/crew/forget'(m) { crew.forget(m.token, String(m.id)); return { mates: crew.mates(m.token) }; },
 };
@@ -216,6 +243,10 @@ setInterval(() => {
     if (!r.s.tour && !r.anyLive() && idle > (r.s.phase === 'lobby' ? 2 : 24) * 3600e3) { clearTimeout(r.timer); rooms.delete(c); pinged.delete(c); saveSoon(); }
   }
 }, 300e3).unref();
+
+// People looking on at a table everyone has left are sent home after a minute.
+const empty = new Map();
+setInterval(() => { for (const [c, set] of lookers) { const r = rooms.get(c); if (!set.size) { lookers.delete(c); empty.delete(c); } else if (r && !r.s.tour && !r.anyLive()) { if (!empty.has(c)) empty.set(c, Date.now()); else if (Date.now() - empty.get(c) > 60e3) for (const w of [...set]) w.shut('watchEnd'); } else empty.delete(c); } }, 15000).unref();
 
 /* ---------- files ---------- */
 const cache = new Map();
@@ -292,7 +323,8 @@ wss.on('connection', (ws, req) => {
     if (conns.get(k) === ws) { conns.delete(k); const i = seat(); if (i >= 0) room.drop(i, gone); }
     room = null;
   };
-  const unlook = () => { if (looking) { lookers.get(looking.code)?.delete(ws); looking = null; } };
+  const unlook = () => { if (looking) { const r = looking; looking = null; lookers.get(r.code)?.delete(ws); if (ws.nick) { ws.nick = ''; r.broadcast(); } } };
+  ws.shut = e => { if (!looking) return; unlook(); say({ t: 'err', e }); };
   const quit = gone => { // out of the tournament altogether
     unlook(); leave(gone);
     if (!tour) return;
@@ -310,6 +342,18 @@ wss.on('connection', (ws, req) => {
     let m; try { m = JSON.parse(raw); } catch { return; }
     if (!m || typeof m !== 'object') return;
     if (m.t === 'ping') return say({ t: 'pong' });
+    if (m.t === 'watch') { // look on at a friend's table
+      const r = rooms.get(String(m.code || '').toUpperCase()); if (!okToken(m.token)) return;
+      if (!r || r.s.tour) { if (++misses > 12) ws.close(1008, 'too many tries'); return say({ t: 'err', e: 'notfound' }); }
+      if (r.s.phase === 'lobby' || r.s.seats.some(p => p?.token === m.token)) m.t = 'join';
+      else {
+        if (r.s.opts.watch === false) return say({ t: 'err', e: 'watchOff' });
+        if ((lookers.get(r.code)?.size || 0) >= 20) return say({ t: 'err', e: 'full' });
+        quit(true); token = m.token; looking = r; ws.nick = cleanName(m.name) || '?';
+        if (!lookers.has(r.code)) lookers.set(r.code, new Set()); lookers.get(r.code).add(ws);
+        return r.broadcast();
+      }
+    }
     if (m.t === 'create' || m.t === 'join') {
       if (typeof m.token !== 'string' || !/^[\w-]{16,64}$/.test(m.token)) return;
       const T = m.t === 'create' ? null : tours.get(String(m.code || '').toUpperCase());
@@ -333,6 +377,7 @@ wss.on('connection', (ws, req) => {
         if (!r) { if (++misses > 12) ws.close(1008, 'too many tries'); return say({ t: 'err', e: 'notfound' }); }
       }
       if (tour) quit(true);
+      unlook();
       if (room && room !== r) leave(true);
       const k = `${r.code}:${m.token}`, old = conns.get(k);
       conns.set(k, ws);
@@ -342,6 +387,7 @@ wss.on('connection', (ws, req) => {
       answered(r, token); const cs = crew.status(r.code, token); if (cs.length) say({ t: 'called', to: cs });
       return;
     }
+    if (looking && !tour && (m.t === 'unlook' || m.t === 'leave')) { unlook(); return say({ t: 'left' }); }
     if (!room && !tour) return;
     if (m.t === 'leave') { quit(true); return say({ t: 'left' }); }
     if (tour && m.t === 'tour') return tour.handle(token, m);

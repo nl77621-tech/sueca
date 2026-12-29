@@ -420,3 +420,11 @@ body:not([data-at=game]) #toast{bottom:auto;top:calc(14px + env(safe-area-inset-
 .card :is(.f,.b){backface-visibility:visible;-webkit-backface-visibility:visible}
 #cards .card .b{opacity:0;transition:opacity 0s linear .2s}
 #cards .card:is(.down) .b,#cards .card .b.flat{opacity:1}
+
+/* looking on */
+.ringing.two-row{flex-wrap:wrap;padding-bottom:12px}.ringing p{flex:1 0 100%;display:flex;gap:10px;margin:0;padding-right:8px}.ringing p .go{flex:1}.ringing .go.alt{background:#ffffff24!important;color:#fff!important}
+#eyes{position:absolute;z-index:20;height:46px;padding:0 13px;border-radius:23px;display:flex;align-items:center;gap:6px;background:#0B0D11b3;color:#fff;font-weight:700;font-size:15px}#eyes svg{width:20px;height:20px}
+#gallery{position:absolute;z-index:17;left:50%;transform:translateX(-50%);bottom:calc(12px + env(safe-area-inset-bottom));width:min(420px,calc(100% - 28px));display:flex;gap:10px}#gallery .btn{flex:1;font-size:16px;padding:8px 10px}
+#game.watch:has(#gallery:not([hidden])) #tools{display:none!important}
+@media(orientation:landscape) and (max-height:560px){#gallery{width:min(400px,46%)}#gallery .btn{min-height:46px}.ringing.two-row{flex-wrap:nowrap;padding-bottom:10px}.ringing.two-row p{flex:none;order:1}.ringing.two-row .mx{order:2}}
+.ringing .go{white-space:nowrap}#game.land.watch .seat.r0 .n{display:none}

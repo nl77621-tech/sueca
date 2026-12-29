@@ -20,7 +20,7 @@ export class Crew {
   person(token, who) {
     let p = this.people.get(token);
     if (!p) { p = { name: '', av: 0, seen: 0, mates: new Map() }; this.people.set(token, p); this.ids.set(idOf(token), token); }
-    if (who) { const n = cleanName(who.name); if (n) p.name = n; if (who.av !== undefined) p.av = cleanAv(who.av); }
+    if (who) { const n = cleanName(who.name); if (n) p.name = n; if (who.av !== undefined) p.av = cleanAv(who.av); if (typeof who.tell === 'boolean') p.tell = who.tell; }
     p.seen = this.now(); return p;
   }
   // These people are playing at the same table: they can call each other from now on.
@@ -41,6 +41,15 @@ export class Crew {
     const other = this.ids.get(id); this.people.get(token)?.mates.delete(id); if (other) this.people.get(other)?.mates.delete(idOf(token));
     this.onChange();
   }
+
+  // Who should hear that these people are playing, and whose names mean something to them.
+  audience(tokens) {
+    const out = new Map();
+    for (const t of tokens) { const p = this.people.get(t); if (!p || p.tell === false) continue; for (const id of p.mates.keys()) { const to = this.ids.get(id); if (to && !tokens.includes(to)) out.set(to, [...out.get(to) || [], p.name]); } }
+    return out;
+  }
+  // At most one "they're playing" every 20 minutes, and not about a table they were already called to.
+  mayTell(to, code) { const p = this.people.get(to), now = this.now(); if (!p || now - (p.heard || 0) < 20 * 60e3 || this.calls.get(code)?.to.has(to)) return false; p.heard = now; this.onChange(); return true; }
 
   /* ---- calls ---- */
   // Returns the people to notify. Nobody is called twice for the same table within 3 minutes, or more than 6 times an hour by one person.

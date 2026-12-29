@@ -41,3 +41,10 @@ test('the Home Screen key works once', () => {
   assert.equal(x.takeKey('z'.repeat(24)), null);
   assert.deepEqual(x.takeKey(k), { token: A, name: 'Ana', av: 1 }); assert.equal(x.takeKey(k), null);
 });
+test('who hears that a game has started', () => {
+  const x = make();
+  assert.deepEqual([...x.audience([A, B])], [[C, ['Ana', 'Rui']]]);
+  x.person(A, { tell: false }); assert.deepEqual([...x.audience([A, B])], [[C, ['Rui']]]);
+  assert.ok(x.mayTell(C, 'T1')); assert.ok(!x.mayTell(C, 'T2'), 'not twice in 20 minutes'); x.tick(21 * 60e3); assert.ok(x.mayTell(C, 'T2'));
+  x.tick(21 * 60e3); x.call(A, 'T3', [idOf(C)]); assert.ok(!x.mayTell(C, 'T3'), 'already called to that table');
+});

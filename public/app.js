@@ -18,7 +18,8 @@ const store = {
   set(k, v) { try { v === null ? localStorage.removeItem('sueca.' + k) : localStorage.setItem('sueca.' + k, JSON.stringify(v)); } catch { /* private mode */ } },
 };
 const uid = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
-const me = Object.assign({ name: '', av: Math.floor(Math.random() * 8), token: uid(), lang: /^pt/i.test(navigator.language) ? 'pt' : 'en', sound: true, letters: 'KQJ', oneTap: false, look: 'night', ping: false, calls: false, coach: 'off' }, store.get('me', {}));
+const me = Object.assign({ name: '', av: Math.floor(Math.random() * 8), token: uid(), lang: /^pt/i.test(navigator.language) ? 'pt' : 'en', sound: true, letters: 'KQJ', oneTap: false, look: 'night', ping: false, calls: false, coach: 'off', tell: true }, store.get('me', {}));
+me.starts ??= me.calls; // hear when your crew starts playing: comes with being callable
 const saveMe = () => store.set('me', me);
 // Themes: a table (the whole screen) and a deck, each saved on this phone. The old Look setting becomes one of each.
 const TABLES = ['night', 'tasca', 'tile'];
@@ -29,6 +30,7 @@ function applyLook() { me.look = me.table === 'tile' ? 'tile' : 'night'; documen
 const stats = Object.assign({ p: 0, w: 0, b: 0 }, store.get('stats', {}));
 
 const ICON = {
+  eye: '<path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="2.800"/>',
   bell: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.500l1.500 1.500h-15zM10 20.500h4M12 5V3.500"/>', check: '<path d="m5 12.500 4.500 4.500L19 7.500"/>',
   gear: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.4"/><circle cx="9" cy="17" r="2.4"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>', plus: '<path d="M12 5v14M5 12h14"/>',
@@ -61,7 +63,7 @@ function connect(first) {
   wantOpen = true;
   if (ws && ws.readyState < 2) { if (first && ws.readyState === 1) ws.send(JSON.stringify(first)); else if (first) ws.first = first; return; }
   const sock = ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
-  sock.first = first || (session && { t: 'join', code: session.code, name: me.name, av: me.av, token: me.token, coach: me.coach !== 'off' });
+  sock.first = first || (session && { t: session.watch ? 'watch' : 'join', code: session.code, name: me.name, av: me.av, token: me.token, coach: me.coach !== 'off' });
   sock.seen = Date.now();
   sock.onopen = () => { tries = 0; $('#net').hidden = true; if (sock.first) sock.send(JSON.stringify(sock.first)); };
   sock.onmessage = e => { sock.seen = Date.now(); let m; try { m = JSON.parse(e.data); } catch { return; } onMsg(m); };
@@ -94,7 +96,7 @@ document.addEventListener('visibilitychange', () => {
 const pushOK = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 const isIOS = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const granted = () => pushOK() && Notification.permission === 'granted';
-const pingOn = () => me.ping && granted(), callsOn = () => me.calls && granted();
+const pingOn = () => me.ping && granted(), callsOn = () => me.calls && granted(), startsOn = () => !!me.starts && granted();
 const b64u = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 async function pushSub(make) {
   const reg = await navigator.serviceWorker.ready;
@@ -107,10 +109,10 @@ async function pushSub(make) {
 // The server keeps this phone's choices: pings on your turn, calls from your crew.
 const post = async (path, body) => { const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); if (!r.ok) throw new Error(r.status); return r.json(); };
 async function tellPush() {
-  const on = pingOn() || callsOn(); if (!on && !me.told) return;
+  const on = pingOn() || callsOn() || startsOn(); if (!on && !me.told) return;
   let sub = null;
   if (on) { try { sub = (await pushSub(true))?.toJSON(); } catch { /* asked again next time */ } if (!sub) return; }
-  try { await post('/crew/push', { token: me.token, sub, turn: pingOn(), calls: callsOn(), lang: me.lang }); me.told = on; saveMe(); } catch { /* next time */ }
+  try { await post('/crew/push', { token: me.token, sub, turn: pingOn(), calls: callsOn(), starts: startsOn(), tz: Intl.DateTimeFormat().resolvedOptions().timeZone, lang: me.lang }); me.told = on; saveMe(); } catch { /* next time */ }
 }
 async function setPing(on, which = ['ping']) { // 'ping': my turn. 'calls': my crew wants a game
   me.pingAsked = true; if (which.includes('calls')) me.callsAsked = true;
@@ -119,10 +121,10 @@ async function setPing(on, which = ['ping']) { // 'ping': my turn. 'calls': my c
     let ok = perm === 'granted';
     if (ok) { try { ok = !!(await pushSub(true)); } catch { ok = false; } }
     for (const k of which) me[k] = ok; saveMe();
-    toast(t(ok ? (which.includes('calls') ? 'cDone' : 'pingDone') : perm === 'granted' ? 'pingFail' : 'pingDenied'));
+    toast(t(ok ? (which.includes('calls') ? 'cDone' : which.includes('starts') ? 'cStDone' : 'pingDone') : perm === 'granted' ? 'pingFail' : 'pingDenied'));
   } else {
     for (const k of which) me[k] = false; saveMe();
-    if (!me.ping && !me.calls) { try { await (await pushSub(false))?.unsubscribe(); } catch { /* already gone */ } }
+    if (!me.ping && !me.calls && !me.starts) { try { await (await pushSub(false))?.unsubscribe(); } catch { /* already gone */ } }
   }
   if (sheet.open && sheet.dataset.kind === 'settings') settingsSheet(); else if (sheet.open && sheet.dataset.kind === 'crew') crewSheet();
   if (S && S.phase === 'lobby') lobby(); else if (!S && T) drawTour(T); else if (!S) drawStrip();
@@ -132,7 +134,7 @@ function pingRow() {
   if (!pushOK()) return isIOS() && !standalone() ? optRow(t('ping'), t('pingIOS'), '') : '';
   const denied = Notification.permission === 'denied';
   const row = (k, l, s, on) => optRow(t(l), t(denied ? 'pingBlocked' : s), seg('me.' + k, on, [[false, t('off')], [true, t('yes')]], denied && !me[k]));
-  return row('ping', 'ping', 'pingS', pingOn()) + (denied ? '' : row('calls', 'cAsk', 'cSetS', callsOn()));
+  return row('ping', 'ping', 'pingS', pingOn()) + (denied ? '' : row('calls', 'cAsk', 'cSetS', callsOn()) + row('starts', 'cSt', 'cStS', startsOn()));
 }
 // Asked once, at an online table, in the app opened from the home screen.
 const pingAsk = () => !S?.solo && pushOK() && standalone() && !me.ping && !me.calls && !me.pingAsked && Notification.permission === 'default';
@@ -177,11 +179,11 @@ function leave() {
 }
 
 /* ---------- your crew: people you have played with ---------- */
-let mates = store.get('crew', []), waiting = [], called = [], ringUp = null, pick = new Set();
+let mates = store.get('crew', []), waiting = [], playing = [], unseen = new Set(), called = [], ringUp = null, pick = new Set();
 async function loadCrew() {
   if (!me.name) return;
   const key = isIOS() && !standalone() ? (me.move ||= uid()) : undefined; // so the Home Screen app knows it's you
-  try { const r = await post('/crew', { token: me.token, name: me.name, av: me.av, key }); mates = r.mates; waiting = r.calls; store.set('crew', mates); saveMe(); if (key) $('link[rel=manifest]').href = '/manifest.webmanifest?k=' + key; } catch { return; }
+  try { const r = await post('/crew', { token: me.token, name: me.name, av: me.av, key, tell: me.tell }); mates = r.mates; waiting = r.calls; playing = r.live || []; store.set('crew', mates); saveMe(); if (key) $('link[rel=manifest]').href = '/manifest.webmanifest?k=' + key; } catch { return; }
   if (document.body.dataset.at === 'home') drawStrip();
 }
 setInterval(() => { if (!document.hidden && document.body.dataset.at === 'home') loadCrew(); }, 20000);
@@ -192,7 +194,8 @@ const canOffer = () => (needsHome() || (pushOK() && Notification.permission !== 
 function drawStrip() { // one line at the top of the front page: a call waiting, or the switch to be callable
   const e = $('#strip'); if (!e) return;
   const c = waiting.find(x => x.code !== linkCode || home.skip);
-  const h = c ? crewUI.banner(c, { icon }) : canOffer() && !me.callsAsked && mates.length ? crewUI.offer(needsHome(), { icon }) : '';
+  const l = playing.find(x => !unseen.has(x.code));
+  const h = c ? crewUI.banner(c, { icon }) : l ? crewUI.live(l, { icon }) : canOffer() && !me.callsAsked && mates.length ? crewUI.offer(needsHome(), { icon }) : '';
   if (e.h !== h) { if (c && e.seen !== c.code) { e.seen = c.code; snd('turn'); buzz([30, 60, 30]); } e.innerHTML = e.h = h; }
   e.hidden = !h; $('#home').classList.toggle('strip', !!h);
 }
@@ -227,6 +230,8 @@ async function lookUp() {
 }
 const named = () => { me.name = $('#nm').value.trim().slice(0, 14); saveMe(); if (!me.name) { toast(t('needName')); $('#nm').focus(); return false; } return true; };
 const hello = x => ({ name: me.name, av: me.av, token: me.token, coach: me.coach !== 'off', ...x });
+const watchTable = c => { session = { code: c, watch: true }; connect(hello({ t: 'watch', code: c })); };
+const sitIn = i => { if (i >= 0) send(hello({ t: 'join', code: S.code, seat: i })); }; // from looking on into a bot's chair
 function joinCode(c) { if (!named()) return; session = null; connect(hello({ t: 'join', code: c, seat: c === linkCode ? linkSeat : undefined })); }
 
 /* ---------- lobby ---------- */
@@ -250,6 +255,7 @@ function lobby() {
       ${S.solo ? '' : optRow(t('clock'), '', seg('clock', o.clock, [[0, t('off')], [30, '30 s'], [60, '60 s']], dis))}
       ${optRow(t('signals'), t('signalsS'), seg('signals', o.signals, [['off', t('sOff')], ['partner', t('sPartner')], ['open', t('sOpen')]], dis))}
       ${optRow(t('count'), t('countS'), seg('count', o.count, [[false, t('off')], [true, t('yes')]], dis))}
+      ${S.solo ? '' : optRow(t('gOpt'), t('gOptS'), seg('watch', o.watch !== false, [[false, t('off')], [true, t('yes')]], dis))}
       ${optRow(t('renuncia'), t('renunciaS'), seg('renuncia', o.renuncia, [[false, t('off')], [true, t('yes')]], dis))}
       ${optRow(t('tie'), t('tieS'), seg('tie', o.tie, [['none', t('tnone')], ['double', t('tdouble')]], dis))}
     </div>
@@ -297,7 +303,7 @@ function measure() {
   tb.left = (land ? W * .1 : 26) + sl + 'px'; tb.right = (land ? W * .1 : 26) + sr + 'px'; tb.top = tT + 'px'; tb.height = tB - tT + 'px'; b.style.setProperty('--cy', cy + 'px'); b.style.setProperty('--iw', Math.min(W, tB - tT) * .36 + 'px');
   { const x = (land ? W * .1 : 26) + sl, wd = W - x - (land ? W * .1 : 26) - sr; surface({ x, y: tT, w: wd, h: tB - tT }, Math.min(land ? 90 : Math.min(W * .24, 110), (tB - tT) / 2, wd / 2)); }
   b.classList.toggle('land', land); b.style.setProperty('--cw', w + 'px');
-  { const q = $('#pause').style; q.left = 10 + sl + 'px'; q.top = bar + (night ? 6 : 14) + 'px'; }
+  for (const [id, x] of [['#pause', 10], ['#eyes', 62]]) { const q = $(id).style; q.left = x + sl + 'px'; q.top = bar + (night ? 6 : 14) + 'px'; }
   $('#sig').style.bottom = (land ? sb + 10 : H - handY + h / 2 + 70) + 'px'; $('#sig').style.right = land ? sr + 112 + 'px' : '';
   { const c = $('#coach').style; c.bottom = Math.max(sb, 6) + 'px'; c.width = Math.min(land ? W - sl - sr - 230 : W - 16, 540) + 'px'; }
   document.documentElement.style.setProperty('--tb', H - handY + h / 2 + dock + 24 + 'px');
@@ -318,7 +324,7 @@ function spot(loc, c, i = 0, n = 1) {
     return { x: g.cx + dx + wob(c, 1) * 2, y: g.cy + dy + wob(c, 2) * 3, r: wob(c, 3) * 3 + [0, 3, 0, -3][r], s: g.ts, z: 20 + i, tilt: g.tilt };
   }
   if (loc[0] === 'u') { // the turned-up trump, lying in front of the dealer
-    const r = +loc[1], p = g.seat[r], s = .62; if (r === 0) return { x: g.cx, y: g.handY - g.h * .1, r: 3, s: .85, z: 5 };
+    const r = +loc[1], p = g.seat[r], s = .62; if (r === 0) return S?.watch ? (g.land ? { x: p.x + 70, y: p.y - 4, r: 5, s: .6, z: 5 } : { x: g.W - g.sr - 44, y: p.y + 12, r: 5, s: .62, z: 5 }) : { x: g.cx, y: g.handY - g.h * .1, r: 3, s: .85, z: 5 };
     return r === 2 ? { x: g.land ? p.x + 78 : p.x + 84, y: p.y + (g.land ? 8 : 4), r: 7, s, z: 5, tilt: g.tilt } : { x: p.x + (r === 1 ? -4 : 4), y: p.y + (g.land ? 74 : 104), r: r === 1 ? -7 : 7, s, z: 5, tilt: g.tilt };
   }
   const p = g.seat[+loc[1]]; return { x: p.x, y: p.y, r: wob(c, 4) * 30, s: .3, z: 4 };
@@ -346,7 +352,8 @@ function make(c, at, down) {
 function clearTable() { $('#coach').hidden = true; sigs.clear(); els.forEach(o => o.el.remove()); els.clear(); $('#marks').innerHTML = ''; $('#cards').innerHTML = ''; clearTimeout(overT); $('#over').hidden = true; $('#over').innerHTML = ''; order = []; lifted = pending = -1; drag = null; handSeen = 0; }
 
 const remember = code => {
-  if (session?.code !== code) { session = { code }; store.set('session', session); }
+  const w = !!S?.watch && !S.tour;
+  if (session?.code !== code || !!session.watch !== w) { session = { code, watch: w }; store.set('session', session); }
   if (location.pathname !== '/t/' + code) history.replaceState(null, '', '/t/' + code);
 };
 const meSeat = () => S.watch ? -1 : S.you; // someone watching has no seat of their own
@@ -391,7 +398,9 @@ async function shareTour() {
 const tell = m => send({ t: 'tour', ...m });
 
 function onState(n) {
-  const p = S; S = n;
+  let p = S; S = n;
+  if (p && !!p.watch !== !!S.watch && !S.tour) { if (p.phase !== 'lobby') clearTable(); p = null; closeSheet(); } // from looking on to playing
+  if (p && p.code === S.code) for (const x of S.eyes || []) if (!(p.eyes || []).includes(x)) toast(t('gIn', { n: x }));
   if (!S.solo) {
     if (!p || p.code !== S.code) { if (p) called = []; if (ringUp) { send({ t: 'call', to: ringUp }); ringUp = null; } }
     remember(S.tour?.code || S.code);
@@ -404,6 +413,7 @@ function onState(n) {
     });
   }
   if (!p) wake();
+  if (!p && S.watch && !S.tour) toast(t('gWatching'));
   if (p && p.phase !== 'lobby' && S.phase !== 'lobby' && p.opts.signals !== S.opts.signals && (p.opts.signals === 'off' || S.opts.signals === 'off')) toast(t(S.opts.signals === 'off' ? 'sigOff' : 'sigOn'));
   if (S.phase === 'lobby') return lobby();
   if (sheet.open && sheet.dataset.kind === 'replay') drawReplay(p);
@@ -544,6 +554,7 @@ function drawDock() {
   if (S.left && S.phase === 'play') { const end = Date.now() + S.left; const f = () => { const s = Math.ceil((end - Date.now()) / 1000), k = $('#clk'); if (k) k.textContent = s <= 15 && s >= 0 ? ` ${s}` : ''; }; f(); countT = setInterval(f, 500); }
   const b = (a2, ic, l, on) => `<button class="round ${on ? 'on' : ''}" data-a="${a2}" aria-label="${l}">${icon(ic)}</button>`;
   const h = (S.opts.signals !== 'off' ? b('sig', 'hand', t('signals'), !$('#sig').hidden) : '') + (S.solo ? (me.coach === 'off' ? b('hint', 'bulb', t('adviseMe')) : '') : b('mic', rtc.media.mic ? 'mic' : 'micoff', t('mic'), rtc.media.mic) + b('cam', rtc.media.cam ? 'cam' : 'camoff', t('cam'), rtc.media.cam) + b('say', 'chat', t('say')));
+  { const e = $('#gallery'), on = S.watch && !S.tour, x = on ? crewUI.gallery(S) : ''; if (e.h !== x) e.innerHTML = e.h = x; e.hidden = !on; const y = $('#eyes'), k = S.eyes?.length || 0; y.hidden = !k; if (y.n !== k) y.innerHTML = `${icon('eye')}${y.n = k}`; }
   if (S.watch) { const w = b('tStopLook', 'back', t('tStopWatch')); const q = $('#tools'); if (q.h !== w) q.innerHTML = q.h = w; $('#sig').hidden = true; return; }
   if (S.opts.signals === 'off') $('#sig').hidden = true;
   const tl = $('#tools'); if (tl.h !== h) tl.innerHTML = tl.h = h;
@@ -614,7 +625,7 @@ function matchCount() { const a = teamOf(S.you); return { a: S.tally.filter(m =>
 function drawOver(first) {
   const r = S.result, a = teamOf(S.you), won = r.win === a, over = r.match >= 0, box = $('#over'), nm = i => esc(S.seats[i].name);
   const title = r.kind === 'tie' ? t('tied') : r.kind === 'renuncia' ? t(won ? 'renW' : 'renL') : r.kind === 'bandeira' ? t(won ? 'bandeira' : 'bandeiraL') : over ? t(won ? 'matchW' : 'matchL') : r.kind === 'double' ? t(won ? 'dbl' : 'dblL') : t(won ? 'wonHand' : 'lostHand');
-  const mc = matchCount(), nmT = k => esc(S.tour?.names[k] || ''), us = S.watch ? nmT(0) : t('us'), them = S.watch ? nmT(1) : t('them');
+  const mc = matchCount(), nmT = k => S.tour ? esc(S.tour.names[k] || '') : `${nm(k)} & ${nm(k + 2)}`, us = S.watch ? nmT(0) : t('us'), them = S.watch ? nmT(1) : t('them');
   const head = r.win < 0 ? title : S.watch ? t(r.over ? 'tWonRound' : over ? 'tWonMatch' : 'tWonHand', { n: nmT(r.win) }) : r.over ? t(won ? 'tRoundW' : 'tRoundL') : title;
   const text = r.kind === 'tie' ? t(S.mult > 1 ? 'tieD' : 'tieT') : r.kind === 'renuncia' ? (r.hit ? t('renHit', { a: nm(r.caller), b: nm(r.hit.seat), c: cardName(r.hit.c), s: t(SUITS[r.hit.suit]) }) : t('renMiss', { a: nm(r.caller) })) : r.worth === 1 ? t('worth1') : t('worthN', { n: r.worth });
   if (first) {
@@ -714,7 +725,7 @@ function tap(c) {
 }
 addEventListener('pointerup', drop); addEventListener('pointercancel', drop);
 $('#cards').addEventListener('keydown', e => { const el = e.target.closest('.card.mine'); if (el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); tap(+el.dataset.c); } });
-$('#seats').addEventListener('click', e => { const bot = e.target.closest('.seat.bot'); if (bot) return inviteSheet(+bot.dataset.s); const s = e.target.closest('.seat.cam'); if (!s) return; const was = s.classList.contains('big'); $('#seats').querySelectorAll('.big').forEach(x => x.classList.remove('big')); s.classList.toggle('big', !was); });
+$('#seats').addEventListener('click', e => { const bot = e.target.closest('.seat.bot'); if (bot) return S.watch ? sitIn(+bot.dataset.s) : inviteSheet(+bot.dataset.s); const s = e.target.closest('.seat.cam'); if (!s) return; const was = s.classList.contains('big'); $('#seats').querySelectorAll('.big').forEach(x => x.classList.remove('big')); s.classList.toggle('big', !was); });
 $('#felt').addEventListener('pointerdown', () => { if (!$('#sig').hidden) { $('#sig').hidden = true; drawDock(); } if (S && lifted >= 0) { lifted = -1; layHand(); } });
 
 /* ---------- themes ---------- */
@@ -796,11 +807,12 @@ function settingsSheet() {
     ${optRow(t('coach'), t('coachS'), '')}${coachSeg()}
     ${optRow(t('oneTap'), t('oneTapS'), seg('me.oneTap', me.oneTap, [[false, t('off')], [true, t('yes')]]))}
     ${pingRow()}
+    ${optRow(t('cTell'), t('cTellS'), seg('me.tell', me.tell, [[false, t('off')], [true, t('yes')]]))}
     ${optRow(t('letters'), '', seg('me.letters', me.letters, [['KQJ', 'K Q J'], ['RDV', 'R D V']]))}
     ${optRow(t('lang'), '', seg('me.lang', me.lang, [['en', 'English'], ['pt', 'Português']]))}</div>
     ${standalone() || !(ios || and || installEvt) ? '' : `<h3>${t('install')}</h3>${installEvt ? `<button class="btn" data-a="install">${t('installBtn')}</button>` : `<p>${t(ios ? 'installIOS' : 'installAnd')}</p>`}`}
     <div class="stack" style="margin-top:18px">
-    ${inGame ? `<button class="btn" data-a="last">${t('last')}</button>${S.prev ? `<button class="btn" data-a="replay">${t('replayLast')}</button>` : ''}${S.tour ? `<button class="btn" data-a="tBoard">${t(T?.opts.format === 'rr' ? 'tBoardRr' : 'tBoard')}</button>` : ''}${S.solo || S.tour ? '' : `<button class="btn" data-a="inviteAny">${t('invite')}</button>`}${S.you === S.host ? `<button class="btn" data-a="options">${t('tableOpts')}</button>` : ''}<button class="btn" data-a="rules">${t('rules')}</button>${S.watch ? `<button class="btn" data-a="tStopLook">${t('tStopWatch')}</button>` : ''}<button class="btn warn" data-a="${S.tour ? 'tAskLeave' : 'askLeave'}">${t(S.tour ? 'tLeave' : 'leave')}</button>` : ''}
+    ${inGame ? `<button class="btn" data-a="last">${t('last')}</button>${S.prev ? `<button class="btn" data-a="replay">${t('replayLast')}</button>` : ''}${S.tour ? `<button class="btn" data-a="tBoard">${t(T?.opts.format === 'rr' ? 'tBoardRr' : 'tBoard')}</button>` : ''}${S.solo || S.tour || S.watch ? '' : `<button class="btn" data-a="inviteAny">${t('invite')}</button>`}${meSeat() === S.host ? `<button class="btn" data-a="options">${t('tableOpts')}</button>` : ''}<button class="btn" data-a="rules">${t('rules')}</button>${S.watch ? `<button class="btn" data-a="tStopLook">${t('tStopWatch')}</button>` : ''}<button class="btn warn" ${S.watch && !S.tour ? 'hidden' : ''} data-a="${S.tour ? 'tAskLeave' : 'askLeave'}">${t(S.tour ? 'tLeave' : 'leave')}</button>` : ''}
     <button class="btn main" data-a="close">${t('done')}</button></div>`, 'settings');
 }
 function inviteSheet(seat) {
@@ -818,7 +830,8 @@ function optionsSheet() {
     ${optRow(t('level'), '', seg('level', o.level, [['easy', t('easy')], ['normal', t('normal')], ['hard', t('hard')]]))}
     ${optRow(t('speed'), '', seg('speed', o.speed, [['normal', t('slow')], ['fast', t('fast')]]))}
     ${S.solo ? '' : optRow(t('clock'), '', seg('clock', o.clock, [[0, t('off')], [30, '30 s'], [60, '60 s']]))}
-    ${optRow(t('count'), t('countS'), seg('count', o.count, [[false, t('off')], [true, t('yes')]]))}</div><p>${t('tableOptsS')}</p><button class="btn main" data-a="close" style="margin-top:12px">${t('done')}</button>`);
+    ${optRow(t('count'), t('countS'), seg('count', o.count, [[false, t('off')], [true, t('yes')]]))}
+    ${S.solo ? '' : optRow(t('gOpt'), t('gOptS'), seg('watch', o.watch !== false, [[false, t('off')], [true, t('yes')]]))}</div><p>${t('tableOptsS')}</p><button class="btn main" data-a="close" style="margin-top:12px">${t('done')}</button>`);
 }
 const rulesSheet = () => openSheet(`<h2>${t('rules')}</h2><h3>${t('r1h')}</h3><p>${t('r1')}</p><h3>${t('r2h')}</h3><div class="order">${[9, 8, 7, 6, 5].map(r => `<div>${cardSVG(10 + r)}${ptsOf(r)}</div>`).join('')}</div><p>${t('r2')}</p><h3>${t('r3h')}</h3><p>${t('r3')}</p><h3>${t('r4h')}</h3><p>${t('r4')}</p><h3>${t('r5h')}</h3><p>${t('r5')}</p><h3>${t('r6h')}</h3><p>${t('r6')}</p><div class="siglist">${TRAY.map(g => `<div>${gesture(g)}<span>${list('sgd')[g]}</span></div>`).join('')}</div><button class="btn main" data-a="close" style="margin-top:14px">${t('done')}</button>`);
 
@@ -829,18 +842,20 @@ const ACT = {
   tPick(b) { const i = +b.dataset.i; if (!T.host) return tell({ k: 'pair', a: T.you, b: i }); if (tPick === i) tPick = null; else if (tPick) { tell({ k: 'pair', a: tPick, b: i }); tPick = null; } else tPick = i; snd('lift'); drawTour(T); },
   tSplit(b) { tell({ k: 'split', team: +b.dataset.i }); },
   tKick(b) { const p = T.people.find(x => x.id === +b.dataset.i); if (p) sure(t('tRemoveQ', { n: esc(p.name) }), '', t('tRemoveB'), 'tKickNow', t('keep'), p.id); }, tKickNow(b) { closeSheet(); tell({ k: 'kick', id: +b.dataset.i }); },
-  tLook(b) { send({ t: 'look', match: +b.dataset.i }); }, tStopLook() { closeSheet(); send({ t: 'unlook' }); },
+  tLook(b) { send({ t: 'look', match: +b.dataset.i }); }, tStopLook() { closeSheet(); if (!T) return leave(); send({ t: 'unlook' }); },
   tAskLeave() { sure(t('tLeaveQ'), t('tLeaveS'), t('tLeave'), 'tLeaveNow', t('stay')); }, tLeaveNow() { leave(); },
   tAskCancel() { sure(t('tCancelQ'), t('tCancelS'), t('tCancel'), 'tCancelNow', t('tGoOn')); }, tCancelNow() { closeSheet(); tell({ k: 'cancel' }); },
   lang() { me.lang = me.lang === 'pt' ? 'en' : 'pt'; saveMe(); setLang(me.lang); if (!$('#nm').value !== !me.name) me.name = $('#nm').value.trim(); home(); },
   tile() { me.name = $('#nm').value.trim(); me.av = (me.av + 1) % 8; saveMe(); $('.pick').innerHTML = avatarSVG(me.av, me.name); snd('lift'); },
   settings: settingsSheet, rules: rulesSheet, close: closeSheet,
+  cWatch(b) { if (named()) watchTable(b.dataset.i); }, cLiveNo(b) { unseen.add(b.dataset.i); drawStrip(); },
+  gSit() { sitIn(S.seats.findIndex(p => p.bot)); }, eyes() { toast(t('gWho', { n: S.eyes.join(', ') })); },
   crew() { if (S || named()) openCrew(); },
   cPick(b) { const i = b.dataset.i; if (pick.has(i)) pick.delete(i); else pick.add(i); snd('lift'); crewSheet(); },
   cDrop(b) { const p = mates.find(x => x.id === b.dataset.i); if (p) sure(t('cDropQ', { n: esc(p.name) }), t('cDropS'), t('cDropB'), 'cDropNow', t('keep'), p.id); },
   async cDropNow(b) { try { mates = (await post('/crew/forget', { token: me.token, id: b.dataset.i })).mates; store.set('crew', mates); pick.delete(b.dataset.i); } catch { toast(t('reconnect')); } crewSheet(); },
   cCall() { const to = [...pick]; closeSheet(); if (S) { send({ t: 'call', to }); if (S.phase !== 'lobby') toast(t('cSent')); return; } session = null; ringUp = to; connect(hello({ t: 'create' })); },
-  cOpen() { closeSheet(); ACT.new(); }, cOn() { setPing(true, ['ping', 'calls']); }, cOffLater() { me.callsAsked = true; saveMe(); drawStrip(); },
+  cOpen() { closeSheet(); ACT.new(); }, cOn() { setPing(true, ['ping', 'calls', 'starts']); }, cOffLater() { me.callsAsked = true; saveMe(); drawStrip(); },
   cHow() { me.callsAsked = true; saveMe(); openSheet(`<h2>${t('cHowT')}</h2><ol class="steps"><li>${t('cHow1')}</li><li>${t('cHow2')}</li><li>${t('cHow3')}</li></ol><p>${t('cHow4')}</p><button class="btn main" data-a="close" style="margin-top:14px">${t('done')}</button>`); drawStrip(); },
   cSit(b) { joinCode(b.dataset.i); }, cNo(b) { waiting = waiting.filter(c => c.key !== b.dataset.i); drawStrip(); post('/crew/no', { key: b.dataset.i }).catch(() => {}); },
   new() { if (named()) { session = null; connect(hello({ t: 'create' })); } },
@@ -873,7 +888,7 @@ const ACT = {
   rpGo(b) { rp.i = +b.dataset.i; drawReplay(); },
   rpStep(b) { step(+b.dataset.d); },
   async install() { closeSheet(); installEvt?.prompt(); installEvt = null; },
-  pingYes() { setPing(true, ['ping', 'calls']); }, pingNo() { me.pingAsked = true; saveMe(); if (S) lobby(); else if (T) drawTour(T); },
+  pingYes() { setPing(true, ['ping', 'calls', 'starts']); }, pingNo() { me.pingAsked = true; saveMe(); if (S) lobby(); else if (T) drawTour(T); },
 };
 addEventListener('click', e => {
   const b = e.target.closest('[data-a],[data-seg]'); if (!b || b.disabled) return;
@@ -882,13 +897,14 @@ addEventListener('click', e => {
     if (k.startsWith('tour.')) return tell({ k: 'opts', opts: { [k.slice(5)]: v } });
     if (k === 'tplay') return tell({ k: 'play', on: v });
     if (!k.startsWith('me.')) { b.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); return send({ t: 'opts', opts: { [k]: v } }); }
-    if (k === 'me.ping' || k === 'me.calls') return setPing(v, [k.slice(3)]);
+    if (k === 'me.ping' || k === 'me.calls' || k === 'me.starts') return setPing(v, [k.slice(3)]);
     me[k.slice(3)] = v; saveMe();
     if (k === 'me.coach') { // sits on this phone; the table only learns that a badge is due
       b.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); send({ t: 'coach', on: v !== 'off' });
       if (S && S.phase !== 'lobby') { tip.at = tip.hide = ''; drawDock(); coachTurn(); } else if (!S) { const f = $('#home [data-a=coachInfo]'); if (f && !linkCode) f.textContent = t(v === 'off' ? 'coachQ' : 'coach'); }
       return;
     } setLang(me.lang); setSound(me.sound); setLetters(me.letters); applyLook(); settingsSheet();
+    if (k === 'me.tell') loadCrew();
     if (k === 'me.lang') tellPush(); // pings come in your language
     if (S && S.phase !== 'lobby') { show('game'); measure(); $('#seats').innerHTML = ''; els.forEach((o, c) => { o.el.querySelectorAll('.f,.b').forEach(x => x.replaceChildren()); dress(o.el, c); }); paint(); $('#tools').h = ''; render(S); } else if (S) { lobby(); paint(); } else if (T) drawTour(T); else { const n = $('#nm').value; home(); $('#nm').value = n; paint(); }
     return;
@@ -919,5 +935,5 @@ async function moveIn() { // first time in the Home Screen app on iPhone: pick u
 }
 home(); lookUp(); moveIn(); tellPush();
 (window.requestIdleCallback || (f => setTimeout(f, 300)))(paint); addEventListener('resize', () => { clearTimeout(paint.t); paint.t = setTimeout(paint, 400); });
-if (session) connect(); else if (linkCode && arrive.get('c') && me.name && !elsewhere) joinCode(linkCode); // came from a call: straight to the seat
+if (session) connect(); else if (linkCode && arrive.get('c') && me.name && !elsewhere) (arrive.get('c') === '2' ? watchTable : joinCode)(linkCode); // came from a call: straight to the seat
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
