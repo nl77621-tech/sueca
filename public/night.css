@@ -177,3 +177,22 @@
 [data-look=night] .pos td{border-color:var(--line)}[data-look=night] .pos th{color:var(--mut)}[data-look=night] .pos{font-size:14.5px}
 [data-look=night] .champ p{color:var(--mut)}
 [data-look=night] .tname{font-weight:700}
+
+[data-look=night] .ringing{background:linear-gradient(#FFC45A,#F5A524 55%,#E8950F);color:var(--ink);box-shadow:inset 0 1px 0 #FFE9BC,0 4px 0 #8A560C,0 12px 26px #f5a52430}[data-look=night] .ringing small{color:#3d2905}[data-look=night] .ringing .go{background:#14181F;color:#fff}
+[data-look=night] .ringing.quiet{background:linear-gradient(#262E3A,#1A1F28);color:var(--glaze);box-shadow:inset 0 1px 0 #ffffff1f,0 4px 0 #0A0C10}[data-look=night] .ringing.quiet small{color:var(--mut)}[data-look=night] .ringing.quiet .go{background:linear-gradient(#FFC45A,#E8950F);color:var(--ink)}
+[data-look=night] :is(.mate,.askme){background:#0B0D11;box-shadow:0 0 0 1px var(--line)}[data-look=night] .mate.on{box-shadow:inset 0 0 0 2px var(--ochre);background:linear-gradient(#262E3A,#1A1F28)}[data-look=night] .mk small{color:var(--mut);opacity:1}
+
+/* the lit 3D table replaces the CSS one when the phone can draw it */
+[data-look=night] .lit #surface{display:block;position:absolute;inset:0;width:100%;height:100%}
+[data-look=night] .lit #felt{background:#0B0D11}[data-look=night] .lit #felt::before{display:none!important}
+[data-look=night] .lit #table{background:none!important;box-shadow:none!important}[data-look=night] .lit #table::after{display:none}
+[data-look=night] .lit #inlay{opacity:.5;mix-blend-mode:multiply}[data-look=night] .lit #inlay svg{filter:none}
+[data-look=night] .lit #beam{opacity:.55}
+
+/* the front page fan is laid out three times larger and scaled down: 3D layers are painted at their laid-out size */
+[data-look=night] .hero{position:relative}
+[data-look=night] .hero .fan{position:absolute;left:50%;top:50%;width:min(84vw,40.5vh,384px);margin:0;translate:-50% -50%;transform:scale(.3333) rotateX(var(--rx,14deg)) rotateY(var(--ry,-12deg))}
+[data-look=night] #home.strip .hero .fan{width:min(66vw,30vh,330px)}
+[data-look=night] .hero .card{transform:translateZ(calc(var(--i)*39px)) rotate(calc(var(--i)*14deg));width:100%;height:100%}
+[data-look=night] .hero .card svg{box-shadow:-3px 3px 0 #C9CDD5,-6px 6px 0 #AEB4BF,-9px 9px 0 #8E95A2,-36px 60px 78px #000a}
+@media(orientation:landscape) and (max-height:560px){[data-look=night] #home .hero .fan{width:276px}}

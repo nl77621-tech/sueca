@@ -378,3 +378,45 @@ body:not([data-at=game]) #toast{bottom:auto;top:calc(14px + env(safe-area-inset-
 #game.watch .seat.r0 .nm{display:block}#game.watch .seat.r0 .n{display:flex}
 #game.watch:not(.land) .seat.r0{margin-top:14px}
 @media(min-width:900px){.twrap{max-width:940px}.bk .col{flex:1 1 200px}}
+
+/* your crew */
+.trio{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}#home .trio .btn{font-size:15px;padding:8px 6px;line-height:1.15}
+.av{display:block;flex:none;width:42px;height:42px;border-radius:50%;overflow:hidden}.av svg{display:block;width:100%;height:100%}
+.ringing{display:flex;align-items:center;gap:11px;padding:10px 4px 10px 12px;border-radius:18px;background:#0E2468;animation:drop .45s cubic-bezier(.2,1.1,.4,1);margin:6px 0 0}
+.ringing>div{flex:1;min-width:0;line-height:1.22}.ringing b{display:block;font-size:15.5px;overflow:hidden;text-overflow:ellipsis}.ringing small{font-size:13.5px;color:#C3CFF3}
+.ringing .go{flex:none;min-height:44px;padding:0 14px;border-radius:13px;background:var(--ochre);color:var(--ink);font-weight:750;font-size:15px}
+.ringing.quiet .av{display:grid;place-items:center;background:#ffffff1a;color:var(--ochre)}.ringing.quiet .av svg{width:22px;height:22px}
+.mx{flex:none;width:44px;height:44px;display:grid;place-items:center;opacity:.65}.mx svg{width:16px;height:16px}
+#home.strip .hero{min-height:128px}#home.strip .hero .fan{width:min(22vw,10vh,110px)}
+.crew{display:grid;gap:8px;margin:12px 0 4px}
+.mate{display:flex;align-items:center;border-radius:16px;background:#DFE7FA}.mate.on{box-shadow:inset 0 0 0 2px var(--ochre)}
+.mk{flex:1;min-width:0;display:flex;align-items:center;gap:12px;padding:9px 0 9px 11px;text-align:left;min-height:60px}.mk span{flex:1;min-width:0;line-height:1.22}.mk b{display:block;font-size:16.5px}.mk small{font-size:13.5px;opacity:.75}.mk:disabled{cursor:default}.mk:disabled .av{opacity:.5}
+.tick{flex:none;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;box-shadow:inset 0 0 0 2px #8884;color:#0000}.tick svg{width:16px;height:16px;stroke-width:3.2}.mate.on .tick{background:var(--ochre);color:var(--ink);box-shadow:none}
+.askme{margin-top:16px;padding:14px;border-radius:16px;background:#DFE7FA}.askme p{margin:0 0 10px!important}
+.calls{display:grid;gap:8px;margin:-14px 0 24px}.calls>b{font-size:15px}.ans{display:flex;align-items:center;gap:11px;font-weight:650}.ans .av{width:32px;height:32px}.ans span{flex:1}.ans em{font-style:normal;font-size:14px;opacity:.8;display:flex;align-items:center;gap:5px;text-align:right}.ans em svg{width:17px;height:17px;stroke-width:3}.ans.in em{color:#35D98B;opacity:1}.ans.no span{opacity:.6}
+.steps{margin:10px 0 14px;padding-left:26px}.steps li{margin:10px 0;padding-left:4px}
+@media(orientation:landscape) and (max-height:560px){#home #strip{grid-column:1/3}#home .trio .btn{font-size:14px}}
+.ticket .two{grid-column:1/3;display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}.ticket .two .btn{margin:0;font-size:16px;padding:8px 10px;gap:8px}
+@media(orientation:landscape) and (max-height:560px){#home.strip .wrap{grid-template-rows:auto auto 1fr auto auto}#home.strip #strip{grid-row:2}#home.strip .hero{grid-row:3/5}#home.strip .foot{grid-row:5}}
+
+/* cards as finished pictures, with a shadow of their own that moves when they lift */
+.card :is(.f,.b)>img{pointer-events:none;-webkit-user-drag:none;position:absolute;left:-3%;top:-2.143%;width:106%;height:106.430%;display:block}
+.card .b.flat{transform:none}
+#cards .card .in{box-shadow:none!important;z-index:1}
+.card .sd{position:absolute;inset:3% 2% 0;border-radius:9%/6.4%;box-shadow:0 calc(var(--cw)*.05) calc(var(--cw)*.1) #0007,0 calc(var(--cw)*.1) calc(var(--cw)*.28) #0007;z-index:-1;pointer-events:none}
+.card.up .sd{translate:0 calc(var(--cw)*.14);transition:translate .25s}.card.drag .sd{translate:0 calc(var(--cw)*.3);opacity:.7}
+.card.mine::after{z-index:2}
+#cards .card::before{content:"";position:absolute;inset:-1px;border-radius:10%/7.2%;opacity:0;transition:opacity .22s;box-shadow:0 0 0 2.5px var(--ochre),0 0 calc(var(--cw)*.36) calc(var(--cw)*.05) #f5a524a6;pointer-events:none;z-index:2}
+#cards .card:is(.up,.win,.hint)::before{opacity:1}#cards .card.hint::before{box-shadow:0 0 0 3px #fff,0 0 34px 8px #ffffff88}
+/* the turn ring grows by scaling, so the page never has to lay itself out again */
+.seat.act .face::after{animation-name:ringA!important;will-change:transform}
+@keyframes ringA{to{transform:scale(1.1);opacity:.45}}
+#surface{display:none}
+.ticket .two .btn{grid-column:auto}
+.code-in{padding:0 6px}.code-in::placeholder{letter-spacing:.12em}
+#game.lit .seat .nm{background:#0b0d11b8;border-radius:9px;padding:2px 8px;text-shadow:none}
+/* no reliance on hidden back faces: browsers disagree about them */
+#cards .card .in{transform-style:flat;transition:transform .4s cubic-bezier(.45,.05,.55,.95)}
+.card :is(.f,.b){backface-visibility:visible;-webkit-backface-visibility:visible}
+#cards .card .b{opacity:0;transition:opacity 0s linear .2s}
+#cards .card:is(.down) .b,#cards .card .b.flat{opacity:1}

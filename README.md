@@ -20,6 +20,8 @@ npm test
 - Beginner mode: `advise()` in `shared/engine.js` picks a card and the reason, from what that player can know. The sentences are the `w_` lines in `public/i18n.js`
 - Pause lives in `shared/room.js` (`pause` / `resume`): the one table timer stops, and each clock is moved on by the length of the pause
 - Tournaments: `shared/tourney.js` runs sign-up, the draw, brackets and standings; `server.js` seats each round at a real table (`Room.match`) and moves the winners on; `public/tour.js` draws it
+- Crew and calls: `crew.js` remembers who has played a hand together (by a public id, never the player's token) and who was called to which table; `server.js` sends the notifications; `public/crew.js` draws the screens. On iPhone the Home Screen app starts with empty storage, so the page leaves a one-use key in the app's start address and the app trades it for the same player (`leaveKey` / `takeKey`)
+- Graphics: `public/bake.js` paints each card once at screen resolution; `public/table3d.js` draws the lit table once per screen size in WebGL and keeps the picture. Nothing is redrawn while cards move. Don't use `backface-visibility` or a 3D tilt on cards: Safari and Chrome disagree about the first, and Chrome paints the second at low resolution
 - `relay/`: voice and video relay (coturn), a second Railway service reached over a TCP proxy
 
 Voice and video go straight between phones when they can, and through the relay when they can't. The game needs `TURN_URL` (such as `turn:host:port?transport=tcp`) and the same `TURN_SECRET` as the relay. Open `/check` on any phone to test both routes.

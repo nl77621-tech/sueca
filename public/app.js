@@ -7,6 +7,9 @@ import { t, list, SAY, setLang, lang } from './i18n.js';
 import { gesture, TRAY } from './signals.js';
 import * as rtc from './rtc.js';
 import * as tourUI from './tour.js';
+import * as crewUI from './crew.js';
+import { bake, picture, onReady } from './bake.js';
+import { drawTable } from './table3d.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -15,7 +18,7 @@ const store = {
   set(k, v) { try { v === null ? localStorage.removeItem('sueca.' + k) : localStorage.setItem('sueca.' + k, JSON.stringify(v)); } catch { /* private mode */ } },
 };
 const uid = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
-const me = Object.assign({ name: '', av: Math.floor(Math.random() * 8), token: uid(), lang: /^pt/i.test(navigator.language) ? 'pt' : 'en', sound: true, letters: 'KQJ', oneTap: false, look: 'night', ping: false, coach: 'off' }, store.get('me', {}));
+const me = Object.assign({ name: '', av: Math.floor(Math.random() * 8), token: uid(), lang: /^pt/i.test(navigator.language) ? 'pt' : 'en', sound: true, letters: 'KQJ', oneTap: false, look: 'night', ping: false, calls: false, coach: 'off' }, store.get('me', {}));
 const saveMe = () => store.set('me', me);
 // Themes: a table (the whole screen) and a deck, each saved on this phone. The old Look setting becomes one of each.
 const TABLES = ['night', 'tasca', 'tile'];
@@ -26,6 +29,7 @@ function applyLook() { me.look = me.table === 'tile' ? 'tile' : 'night'; documen
 const stats = Object.assign({ p: 0, w: 0, b: 0 }, store.get('stats', {}));
 
 const ICON = {
+  bell: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.500l1.500 1.500h-15zM10 20.500h4M12 5V3.500"/>', check: '<path d="m5 12.500 4.500 4.500L19 7.500"/>',
   gear: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.4"/><circle cx="9" cy="17" r="2.4"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>', plus: '<path d="M12 5v14M5 12h14"/>',
   share: '<path d="M12 15V4M8 7.5 12 3.5l4 4M6 11H5v9h14v-9h-1"/>',
@@ -89,7 +93,8 @@ document.addEventListener('visibilitychange', () => {
 /* ---------- turn pings (web push) ---------- */
 const pushOK = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 const isIOS = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-const pingOn = () => me.ping && pushOK() && Notification.permission === 'granted';
+const granted = () => pushOK() && Notification.permission === 'granted';
+const pingOn = () => me.ping && granted(), callsOn = () => me.calls && granted();
 const b64u = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 async function pushSub(make) {
   const reg = await navigator.serviceWorker.ready;
@@ -99,36 +104,38 @@ async function pushSub(make) {
   if (!sub && make) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(atob(key.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)) });
   return sub;
 }
-// The table remembers this phone's choice. Sent when you sit down and whenever you change it.
+// The server keeps this phone's choices: pings on your turn, calls from your crew.
+const post = async (path, body) => { const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); if (!r.ok) throw new Error(r.status); return r.json(); };
 async function tellPush() {
-  if (solo || !session) return;
+  const on = pingOn() || callsOn(); if (!on && !me.told) return;
   let sub = null;
-  if (pingOn()) { try { sub = (await pushSub(true))?.toJSON() || null; } catch { /* asked again next time */ } }
-  if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'push', sub, lang: me.lang }));
+  if (on) { try { sub = (await pushSub(true))?.toJSON(); } catch { /* asked again next time */ } if (!sub) return; }
+  try { await post('/crew/push', { token: me.token, sub, turn: pingOn(), calls: callsOn(), lang: me.lang }); me.told = on; saveMe(); } catch { /* next time */ }
 }
-async function setPing(on) {
-  me.pingAsked = true;
+async function setPing(on, which = ['ping']) { // 'ping': my turn. 'calls': my crew wants a game
+  me.pingAsked = true; if (which.includes('calls')) me.callsAsked = true;
   if (on) {
     const perm = await Notification.requestPermission(); // straight from the tap, before anything else, or iPhone ignores it
     let ok = perm === 'granted';
     if (ok) { try { ok = !!(await pushSub(true)); } catch { ok = false; } }
-    me.ping = ok; saveMe();
-    toast(t(ok ? 'pingDone' : perm === 'granted' ? 'pingFail' : 'pingDenied'));
+    for (const k of which) me[k] = ok; saveMe();
+    toast(t(ok ? (which.includes('calls') ? 'cDone' : 'pingDone') : perm === 'granted' ? 'pingFail' : 'pingDenied'));
   } else {
-    me.ping = false; saveMe();
-    try { await (await pushSub(false))?.unsubscribe(); } catch { /* already gone */ }
+    for (const k of which) me[k] = false; saveMe();
+    if (!me.ping && !me.calls) { try { await (await pushSub(false))?.unsubscribe(); } catch { /* already gone */ } }
   }
-  if (sheet.open && sheet.dataset.kind === 'settings') settingsSheet();
-  if (S && S.phase === 'lobby') lobby(); else if (!S && T) drawTour(T);
+  if (sheet.open && sheet.dataset.kind === 'settings') settingsSheet(); else if (sheet.open && sheet.dataset.kind === 'crew') crewSheet();
+  if (S && S.phase === 'lobby') lobby(); else if (!S && T) drawTour(T); else if (!S) drawStrip();
   tellPush();
 }
 function pingRow() {
   if (!pushOK()) return isIOS() && !standalone() ? optRow(t('ping'), t('pingIOS'), '') : '';
   const denied = Notification.permission === 'denied';
-  return optRow(t('ping'), t(denied ? 'pingBlocked' : 'pingS'), seg('me.ping', pingOn(), [[false, t('off')], [true, t('yes')]], denied && !me.ping));
+  const row = (k, l, s, on) => optRow(t(l), t(denied ? 'pingBlocked' : s), seg('me.' + k, on, [[false, t('off')], [true, t('yes')]], denied && !me[k]));
+  return row('ping', 'ping', 'pingS', pingOn()) + (denied ? '' : row('calls', 'cAsk', 'cSetS', callsOn()));
 }
 // Asked once, at an online table, in the app opened from the home screen.
-const pingAsk = () => !S?.solo && pushOK() && standalone() && !me.ping && !me.pingAsked && Notification.permission === 'default';
+const pingAsk = () => !S?.solo && pushOK() && standalone() && !me.ping && !me.calls && !me.pingAsked && Notification.permission === 'default';
 
 function send(m) {
   if (solo) { solo.handle(solo.s.host, m); return true; }
@@ -148,11 +155,13 @@ function onMsg(m) {
   if (m.t === 'sig') return showSignal(m.seat, m.g);
   if (m.t === 'inviting') return S?.seats[m.seat] && toast(t('inviting', { n: S.seats[m.seat].name }));
   if (m.t === 'ice') return rtc.gotIce(m.ice);
+  if (m.t === 'called') { called = m.to; if (S?.phase === 'lobby') lobby(); return; }
+  if (m.t === 'calling') { toast(t('cCalling', { n: m.name, c: m.code })); buzz([30, 60, 30]); return; }
   if (m.t === 'advice') return gotAdvice(m);
   if (m.t === 'hint') { const c = els.get(m.c); if (c) { c.el.classList.add('hint'); setTimeout(() => c.el.classList.remove('hint'), 2600); } return; }
-  if (m.t === 'err') { endSession(); home(); toast(t(m.e)); }
+  if (m.t === 'err') { endSession(); if (m.e !== 'elsewhere') home.skip = true; home(); toast(t(m.e)); }
 }
-function endSession() { session = null; T = null; store.set('session', null); S = null; rtc.stop(); hangUp(); lock?.release?.().catch?.(() => {}); if (location.pathname !== '/') history.replaceState(null, '', '/'); }
+function endSession() { session = null; called = []; ringUp = null; T = null; store.set('session', null); S = null; rtc.stop(); hangUp(); lock?.release?.().catch?.(() => {}); if (location.pathname !== '/') history.replaceState(null, '', '/'); }
 
 function startSolo(saved) {
   const o = { send: (i, m) => queueMicrotask(() => onMsg(m)), onChange: r => store.set('solo', r.s.phase === 'lobby' ? null : r) };
@@ -160,11 +169,38 @@ function startSolo(saved) {
   solo.solo = true; solo.join({ name: me.name || t('you'), av: me.av, token: me.token });
 }
 function leave() {
+  home.skip = true; // the invite you came in on is done
   closeSheet();
   if (solo) { clearTimeout(solo.timer); solo.send = () => {}; solo = null; S = null; store.set('solo', null); }
   else { send({ t: 'leave' }); endSession(); }
   home();
 }
+
+/* ---------- your crew: people you have played with ---------- */
+let mates = store.get('crew', []), waiting = [], called = [], ringUp = null, pick = new Set();
+async function loadCrew() {
+  if (!me.name) return;
+  const key = isIOS() && !standalone() ? (me.move ||= uid()) : undefined; // so the Home Screen app knows it's you
+  try { const r = await post('/crew', { token: me.token, name: me.name, av: me.av, key }); mates = r.mates; waiting = r.calls; store.set('crew', mates); saveMe(); if (key) $('link[rel=manifest]').href = '/manifest.webmanifest?k=' + key; } catch { return; }
+  if (document.body.dataset.at === 'home') drawStrip();
+}
+setInterval(() => { if (!document.hidden && document.body.dataset.at === 'home') loadCrew(); }, 20000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && document.body.dataset.at === 'home') loadCrew(); });
+navigator.serviceWorker?.addEventListener('message', e => { if (e.data === 'call' && document.body.dataset.at === 'home') loadCrew(); });
+const needsHome = () => !pushOK() && isIOS() && !standalone(); // iPhone only allows notifications from the Home Screen
+const canOffer = () => (needsHome() || (pushOK() && Notification.permission !== 'denied')) && !callsOn();
+function drawStrip() { // one line at the top of the front page: a call waiting, or the switch to be callable
+  const e = $('#strip'); if (!e) return;
+  const c = waiting.find(x => x.code !== linkCode || home.skip);
+  const h = c ? crewUI.banner(c, { icon }) : canOffer() && !me.callsAsked && mates.length ? crewUI.offer(needsHome(), { icon }) : '';
+  if (e.h !== h) { if (c && e.seen !== c.code) { e.seen = c.code; snd('turn'); buzz([30, 60, 30]); } e.innerHTML = e.h = h; }
+  e.hidden = !h; $('#home').classList.toggle('strip', !!h);
+}
+function crewSheet() {
+  const keep = sheet.open && sheet.dataset.kind === 'crew' ? sheet.scrollTop : 0;
+  openSheet(crewUI.sheet(mates, pick, { icon, atTable: !!S, ask: canOffer() ? `<div class="askme"><p>${t('cYou')}</p><button class="btn" data-a="${needsHome() ? 'cHow' : 'cOn'}">${icon('bell')}${t(needsHome() ? 'cHowB' : 'cOnB')}</button></div>` : '' }), 'crew'); sheet.scrollTop = keep;
+}
+async function openCrew() { pick = new Set(mates.filter(crewUI.canCall).map(p => p.id)); crewSheet(); const was = JSON.stringify(mates); await loadCrew(); if (sheet.open && sheet.dataset.kind === 'crew' && JSON.stringify(mates) !== was) { pick = new Set(mates.filter(crewUI.canCall).map(p => p.id)); crewSheet(); } }
 
 /* ---------- home ---------- */
 function home() {
@@ -173,14 +209,16 @@ function home() {
   const saved = store.get('solo', null);
   $('#home').innerHTML = `<div class="wrap">
     <div class="top"><button class="link" data-a="lang">${lang() === 'pt' ? 'English' : 'Português'}</button><button class="round" data-a="settings" aria-label="${t('settings')}">${icon('gear')}</button></div>
+    <div id="strip" hidden></div>
     <div class="hero"><div class="fan">${[9, 8, 7, 6, 5].map((r, i) => `<div class="card" style="--i:${i - 2};animation-delay:${i * .05}s">${cardSVG([1, 0, 2, 3, 1][i] * 10 + r)}</div>`).join('')}</div></div>
     <div class="txt"><h1>Sueca</h1><p class="lede">${invite ? (home.tour ? t('tInvited', { n: esc(home.tour) }) : t('invited', { c: linkCode })) : stats.p ? t(stats.b ? 'statsB' : 'stats', stats) : t('lede')}</p></div>
     <div class="acts"><div class="who"><button class="pick" data-a="tile" aria-label="${t('pickTile')}">${avatarSVG(me.av, me.name)}</button><input class="field" id="nm" maxlength="14" autocomplete="nickname" enterkeyhint="done" placeholder="${t('name')}" aria-label="${t('name')}" value="${esc(me.name)}"></div>
     ${invite ? `<div class="stack"><button class="btn main" data-a="sit">${t(home.tour ? 'tSign' : 'sit')}</button></div><div class="foot"><button class="link" data-a="skip">${t('notMine')}</button><button class="link" data-a="coachInfo">${t('coachQ')}</button></div>` : `
-    <div class="stack"><button class="btn main" data-a="new">${t('newTable')}</button>
-      <div class="pair"><button class="btn" data-a="solo">${t(saved ? 'resumeS' : 'soloS')}</button><button class="btn" data-a="tNew">${t('tour')}</button></div>
+    <div class="stack"><button class="btn main" data-a="crew">${icon('bell')}${t('cUp')}</button>
+      <div class="trio"><button class="btn" data-a="new">${t('newS')}</button><button class="btn" data-a="solo">${t(saved ? 'resumeS' : 'soloS')}</button><button class="btn" data-a="tNew">${t('tour')}</button></div>
       <div class="pair"><input class="field code-in" id="cd" maxlength="5" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="go" placeholder="${t('code')}" aria-label="${t('tableCode')}"><button class="btn" data-a="join">${t('join')}</button></div></div>
     <div class="foot"><button class="link" data-a="rules">${t('rules')}</button><button class="link" data-a="coachInfo">${t(me.coach === 'off' ? 'coachQ' : 'coach')}</button></div>`}</div></div>`;
+  drawStrip(); loadCrew();
 }
 // An invite says what it is for: a table, or a tournament by name.
 async function lookUp() {
@@ -198,7 +236,8 @@ function lobby() {
   const empties = S.seats.filter(x => !x).length;
   $('#lobby').innerHTML = `<div class="wrap">
     <div class="top"><button class="link" data-a="${S.solo ? 'leaveNow' : 'askLeave'}">${t('leave')}</button><button class="link" data-a="rules">${t('rules')}</button></div>
-    ${S.solo ? '' : `<div class="ticket"><p>${t('tableCode')}</p><b>${S.code}</b><img src="/qr/${S.code}.svg" alt="QR"><button class="btn" data-a="share">${icon('share')}${t('share')}</button></div>
+    ${S.solo ? '' : `<div class="ticket"><p>${t('tableCode')}</p><b>${S.code}</b><img src="/qr/${S.code}.svg" alt="QR"><div class="two"><button class="btn" data-a="share">${icon('share')}${t('shareS')}</button><button class="btn" data-a="crew">${icon('bell')}${t('cUpS')}</button></div></div>
+    ${called.length ? crewUI.answers(called, { icon }) : ''}
     <div class="round-table">${pos.map(([x, y], r) => { const i = (S.you + r) & 3, p = S.seats[i];
       return `<button class="chair k${r & 1} ${p ? '' : 'empty'} ${r ? '' : 'me'} ${p && !p.on ? 'off' : ''}" style="left:${x}%;top:${y}%" data-a="sitAt" data-i="${i}"><div class="face" data-face="${i}">${p ? avatarSVG(p.av, p.name) : icon('plus')}</div><span>${p ? esc(p.name) : t('empty')}</span></button>`; }).join('')}</div>
     <p class="note" style="margin:0 0 18px">${t(host ? 'partnersHost' : 'partners')}</p>
@@ -230,11 +269,22 @@ const els = new Map(); // card id -> { el, loc }
 let G = {}, order = [], lifted = -1, pending = -1, drag = null, overT = null, handSeen = 0, countT = null;
 const rel = i => (i - S.you + 4) & 3; // 0 me, 1 right, 2 opposite, 3 left
 
+const cardW = (W, H) => W > H && H < 560 ? Math.min(W * .105, H * .28 / 1.4) : Math.min(W * .235, H * .195 / 1.4, 132);
+const paint = async () => { if ($('#game').hidden) measure(); await bake(`${me.deck}:${me.letters}`, cardW(innerWidth, innerHeight)); }; // done ahead of time, so the first deal doesn't wait
+onReady(() => els.forEach((o, c) => dress(o.el, c))); // cards already on the table swap to the sharp picture
+function dress(el, c) { // the sharp picture if it is ready, the drawing until then
+  for (const [q, k] of [['.f', c], ['.b', 'b']]) { const box = el.querySelector(q); if (!box) continue; const p = picture(k); if (p) box.replaceChildren(p); else if (!box.firstChild) box.innerHTML = k === 'b' ? backSVG() : cardSVG(k); }
+}
+function surface(t, rad) {
+  const lit = on => $('#game').classList.toggle('lit', on);
+  if (me.look !== 'night') return lit(false);
+  if (drawTable($('#surface'), { W: G.W, H: G.H, t, tilt: 24, rad, look: me.table }, () => lit(me.look === 'night'))) lit(true); else if (!$('#surface').src) lit(false);
+}
 function measure() {
-  const night = me.look === 'night', b = $('#game'), W = b.clientWidth, H = b.clientHeight, c = getComputedStyle($('#safe'));
+  const night = me.look === 'night', b = $('#game'), W = b.clientWidth || innerWidth, H = b.clientHeight || innerHeight, c = getComputedStyle($('#safe'));
   const st = parseFloat(c.paddingTop), sr = parseFloat(c.paddingRight), sb = parseFloat(c.paddingBottom), sl = parseFloat(c.paddingLeft);
   const land = W > H && H < 560, bar = (land ? 56 : 68) + st;
-  const w = land ? Math.min(W * .105, H * .28 / 1.4) : Math.min(W * .235, H * .195 / 1.4, 132), h = w * 1.4;
+  const w = cardW(W, H), h = w * 1.4;
   const handY = H - Math.max(sb, 6) - h / 2 - (land ? 2 : 6), dock = land ? 0 : 56;
   const tableTop = bar + (land ? 6 : 92), tableBot = handY - h / 2 - dock - 14;
   const cy = land ? (bar + handY - h / 2) / 2 + 4 : (tableTop + tableBot) / 2;
@@ -245,6 +295,7 @@ function measure() {
   G.seat = [land ? { x: sl + 44, y: H - sb - 96 } : { x: 44 + sl, y: handY - h / 2 - 38 }, { x: W - 42 - sr, y: cy }, top, { x: 42 + sl, y: cy }];
   const tb = $('#table').style, tT = land ? bar + 26 : bar + 44, tB = handY - h / 2 - (land ? -30 : 88);
   tb.left = (land ? W * .1 : 26) + sl + 'px'; tb.right = (land ? W * .1 : 26) + sr + 'px'; tb.top = tT + 'px'; tb.height = tB - tT + 'px'; b.style.setProperty('--cy', cy + 'px'); b.style.setProperty('--iw', Math.min(W, tB - tT) * .36 + 'px');
+  { const x = (land ? W * .1 : 26) + sl, wd = W - x - (land ? W * .1 : 26) - sr; surface({ x, y: tT, w: wd, h: tB - tT }, Math.min(land ? 90 : Math.min(W * .24, 110), (tB - tT) / 2, wd / 2)); }
   b.classList.toggle('land', land); b.style.setProperty('--cw', w + 'px');
   { const q = $('#pause').style; q.left = 10 + sl + 'px'; q.top = bar + (night ? 6 : 14) + 'px'; }
   $('#sig').style.bottom = (land ? sb + 10 : H - handY + h / 2 + 70) + 'px'; $('#sig').style.right = land ? sr + 112 + 'px' : '';
@@ -272,15 +323,24 @@ function spot(loc, c, i = 0, n = 1) {
   }
   const p = g.seat[+loc[1]]; return { x: p.x, y: p.y, r: wob(c, 4) * 30, s: .3, z: 4 };
 }
+// Turning over: the card swings round, and the back gives way to the face when it is edge-on.
+const flipAt = (o, d) => { o.el.firstChild.style.transitionDelay = d ? d + 's' : ''; const b = o.el.querySelector('.b'); if (b) b.style.transitionDelay = d ? d + .2 + 's' : ''; };
 function put(o, p, { delay = 0, dur } = {}) {
   const s = o.el.style;
   s.transitionDelay = delay ? delay + 's' : ''; s.transitionDuration = dur ? dur + 's' : '';
-  s.zIndex = p.z; o.el.firstChild.style.transitionDelay = delay ? delay + 's' : '';
-  s.transform = `translate(${p.x - G.w / 2}px,${p.y - G.h / 2}px)${p.tilt ? ` rotateX(${p.tilt}deg)` : ''} rotate(${p.r}deg) scale(${p.s})`;
+  s.zIndex = p.z; flipAt(o, delay);
+  s.transform = `translate(${p.x - G.w / 2}px,${p.y - G.h / 2}px)${p.tilt ? ' scaleY(.93)' : ' scaleY(1)'} rotate(${p.r}deg) scale(${p.s})`;
+}
+// A card in the air: it lifts towards you, its shadow slides away and softens, then it lands.
+function fly(o, { up = .16, dur = .42, delay = 0 } = {}) {
+  if (lostPointer.matches || !o.el.animate) return;
+  const opt = { duration: dur * 1000, delay: delay * 1000, easing: 'cubic-bezier(.3,.6,.35,1)' };
+  o.el.firstChild.animate({ scale: ['1', String(1 + up), '1'], offset: [0, .42, 1] }, opt);
+  o.el.querySelector('.sd')?.animate({ translate: ['0 0', `0 ${G.h * up * 1.500}px`, '0 0'], scale: ['1', '1.120', '1'], opacity: ['1', '.5', '1'], offset: [0, .42, 1] }, opt);
 }
 function make(c, at, down) {
   const el = document.createElement('button'); el.className = 'card' + (down ? ' down' : ''); el.dataset.c = c; el.tabIndex = -1;
-  el.innerHTML = `<div class="in"><div class="f">${cardSVG(c)}</div><div class="b">${backSVG()}</div></div>`;
+  el.innerHTML = '<div class="in"><div class="f"></div><div class="b"></div></div><i class="sd"></i>'; dress(el, c);
   const o = { el, loc: at.loc || '' }; put(o, at); $('#cards').append(el); els.set(c, o); void el.offsetWidth; return o;
 }
 function clearTable() { $('#coach').hidden = true; sigs.clear(); els.forEach(o => o.el.remove()); els.clear(); $('#marks').innerHTML = ''; $('#cards').innerHTML = ''; clearTimeout(overT); $('#over').hidden = true; $('#over').innerHTML = ''; order = []; lifted = pending = -1; drag = null; handSeen = 0; }
@@ -333,6 +393,7 @@ const tell = m => send({ t: 'tour', ...m });
 function onState(n) {
   const p = S; S = n;
   if (!S.solo) {
+    if (!p || p.code !== S.code) { if (p) called = []; if (ringUp) { send({ t: 'call', to: ringUp }); ringUp = null; } }
     remember(S.tour?.code || S.code);
     if (!S.tour && (!p || p.code !== S.code)) tellPush();
     if (S.tour && (!p || p.code !== S.code)) { closeSheet(); toast(`${tourUI.roundName(S.tour.label)}: ${S.tour.names.join(' – ')}`); }
@@ -361,10 +422,11 @@ function render(p) {
   // cards leaving the trick go to whoever won it
   const want = new Set([...S.hand, ...S.trick]); if (S.trumpUp && S.dealer !== meSeat()) want.add(S.trumpCard);
   const w = S.last ? rel(S.last.winner) : 0; let swept = false;
+  let nth = 0;
   els.forEach((o, c) => {
     if (want.has(c) || c === pending) return;
     els.delete(c); o.el.classList.remove('mine', 'win', 'up'); swept = true;
-    put(o, spot('s' + w, c), { dur: .36 }); o.el.style.opacity = 0; setTimeout(() => o.el.remove(), 420);
+    const late = p?.phase === 'trick' ? nth++ * .04 : 0; put(o, spot('s' + w, c), { dur: .4, delay: late }); o.el.style.opacity = 0; setTimeout(() => o.el.remove(), 460 + late * 1000);
   });
   if (swept && p?.phase === 'trick') snd('sweep');
 
@@ -378,7 +440,7 @@ function render(p) {
     const isNew = !o || o.loc[0] !== 't';
     if (!o) o = make(c, spot('s' + r, c), true);
     o.loc = 't' + r; o.el.classList.remove('down', 'mine', 'no', 'up', 'hint', 'drag'); o.el.tabIndex = -1;
-    put(o, spot('t' + r, c, i));
+    put(o, spot('t' + r, c, i)); if (isNew && !o.quiet) fly(o, { up: .3 });
     if (isNew && p && !o.quiet) played(c, i, seat); o.quiet = false;
   });
   if (!dealing) layHand();
@@ -404,14 +466,14 @@ function played(c, i, seat) {
 }
 function dealIn() {
   snd('deal'); const from = spot('s' + rel(S.dealer), 0);
-  order.forEach((c, i) => { const o = make(c, { ...from, z: 90 + i }, true); o.loc = 'hand'; put(o, spot('hand', c, i, order.length), { delay: .15 + i * .13 }); o.el.firstChild.style.transitionDelay = .5 + i * .13 + 's'; o.el.classList.remove('down'); });
+  order.forEach((c, i) => { const o = make(c, { ...from, z: 90 + i }, true); o.loc = 'hand'; put(o, spot('hand', c, i, order.length), { delay: .15 + i * .13 }); fly(o, { up: .2, delay: .15 + i * .13 }); flipAt(o, .5 + i * .13); o.el.classList.remove('down'); });
   for (let r = 1; r < 4; r++) for (let k = 0; k < 5; k++) {
     if (((S.you + r) & 3) === S.dealer) continue;
-    const el = document.createElement('div'); el.className = 'card'; el.innerHTML = `<div class="in">${backSVG()}</div>`;
+    const el = document.createElement('div'); el.className = 'card'; el.innerHTML = '<div class="in"><div class="b flat"></div></div><i class="sd"></i>'; dress(el, 0);
     const o = { el }; put(o, from); $('#cards').append(el); void el.offsetWidth;
     put(o, { ...spot('s' + r, k), s: .4 }, { delay: .1 + k * .26 + r * .06 }); setTimeout(() => el.remove(), 750 + k * 260);
   }
-  setTimeout(() => { if (S?.phase !== 'lobby') els.forEach(o => { o.el.style.transitionDelay = ''; o.el.firstChild.style.transitionDelay = ''; }); }, 2300);
+  setTimeout(() => { if (S?.phase !== 'lobby') els.forEach(o => { o.el.style.transitionDelay = ''; flipAt(o, 0); }); }, 2300);
 }
 function layHand() {
   const myTurn = S.phase === 'play' && S.turn === S.you, list = order.filter(c => c !== pending);
@@ -609,7 +671,7 @@ function playCard(c) {
   if (!S.legal.includes(c)) { toast(t('mustFollow', { s: t(SUITS[suitOf(S.trick[0])]) })); buzz([20, 40, 20]); return false; }
   const o = els.get(c); pending = c; lifted = -1;
   o.loc = 't0'; o.quiet = true; o.el.classList.remove('mine', 'up', 'hint', 'drag'); $('#game').classList.remove('turn');
-  put(o, spot('t0', c, S.trick.length), { dur: .26 }); played2(c); layHand();
+  put(o, spot('t0', c, S.trick.length), { dur: .3 }); fly(o, { up: .14, dur: .3 }); played2(c); layHand();
   send({ t: 'play', c }); drawCoach();
   setTimeout(() => { if (pending === c && S?.hand.includes(c)) { pending = -1; render(S); } }, 6000);
   return true;
@@ -628,7 +690,7 @@ addEventListener('pointermove', e => {
   if (!drag.moved && Math.hypot(dx, dy) < 9) return;
   if (!drag.moved) { drag.moved = true; lifted = -1; snd('lift'); drag.el.classList.add('drag'); layHand(); }
   drag.dx = dx; drag.dy = dy;
-  put(o, { x: drag.ox + dx, y: drag.oy + dy, r: Math.max(-14, Math.min(14, dx * .06)), s: 1.08, z: 900 });
+  if (!drag.raf) { const d = drag; d.vx = 0; d.lx = dx; const f = () => { if (drag !== d) return; d.vx += ((d.dx - d.lx) - d.vx) * .28; d.lx = d.dx; put(o, { x: d.ox + d.dx, y: d.oy + d.dy, r: Math.max(-18, Math.min(18, d.vx * 1.3 + d.dx * .02)), s: 1.1, z: 900 }); d.raf = requestAnimationFrame(f); }; f(); }
   if (dy > -G.h * .45) { // sliding along the hand re-arranges it
     const n = order.length, list = order.filter(c => c !== drag.c);
     let k = 0; while (k < n - 1 && drag.ox + dx > spot('hand', -1, k, n).x + (spot('hand', -1, 1, Math.max(2, n)).x - spot('hand', -1, 0, Math.max(2, n)).x) / 2) k++;
@@ -747,7 +809,7 @@ function inviteSheet(seat) {
   if (!bots.length) return toast(t('inviteFull'));
   if (bots.length === 1) seat = bots[0];
   const one = bots.includes(seat);
-  openSheet(`<h2>${one ? t('inviteQ', { n: esc(S.seats[seat].name) }) : t('inviteAny')}</h2><p>${t('inviteS')}</p><button class="btn main" data-a="sendInvite" ${one ? `data-i="${seat}"` : ''} style="margin:16px 0 20px">${icon('share')}${t('sendInvite')}</button><p>${t('orCode')}</p><div class="invite"><b>${S.code}</b><img src="/qr/${S.code}.svg${one ? `?s=${seat}` : ''}" alt="QR"></div><button class="btn" data-a="close">${t('close')}</button>`);
+  openSheet(`<h2>${one ? t('inviteQ', { n: esc(S.seats[seat].name) }) : t('inviteAny')}</h2><p>${t('inviteS')}</p><button class="btn main" data-a="sendInvite" ${one ? `data-i="${seat}"` : ''} style="margin:16px 0 12px">${icon('share')}${t('sendInvite')}</button><button class="btn" data-a="crew" style="margin-bottom:20px">${icon('bell')}${t('cUpS')}</button><p>${t('orCode')}</p><div class="invite"><b>${S.code}</b><img src="/qr/${S.code}.svg${one ? `?s=${seat}` : ''}" alt="QR"></div><button class="btn" data-a="close">${t('close')}</button>`);
 }
 function optionsSheet() {
   const o = S.opts;
@@ -773,6 +835,14 @@ const ACT = {
   lang() { me.lang = me.lang === 'pt' ? 'en' : 'pt'; saveMe(); setLang(me.lang); if (!$('#nm').value !== !me.name) me.name = $('#nm').value.trim(); home(); },
   tile() { me.name = $('#nm').value.trim(); me.av = (me.av + 1) % 8; saveMe(); $('.pick').innerHTML = avatarSVG(me.av, me.name); snd('lift'); },
   settings: settingsSheet, rules: rulesSheet, close: closeSheet,
+  crew() { if (S || named()) openCrew(); },
+  cPick(b) { const i = b.dataset.i; if (pick.has(i)) pick.delete(i); else pick.add(i); snd('lift'); crewSheet(); },
+  cDrop(b) { const p = mates.find(x => x.id === b.dataset.i); if (p) sure(t('cDropQ', { n: esc(p.name) }), t('cDropS'), t('cDropB'), 'cDropNow', t('keep'), p.id); },
+  async cDropNow(b) { try { mates = (await post('/crew/forget', { token: me.token, id: b.dataset.i })).mates; store.set('crew', mates); pick.delete(b.dataset.i); } catch { toast(t('reconnect')); } crewSheet(); },
+  cCall() { const to = [...pick]; closeSheet(); if (S) { send({ t: 'call', to }); if (S.phase !== 'lobby') toast(t('cSent')); return; } session = null; ringUp = to; connect(hello({ t: 'create' })); },
+  cOpen() { closeSheet(); ACT.new(); }, cOn() { setPing(true, ['ping', 'calls']); }, cOffLater() { me.callsAsked = true; saveMe(); drawStrip(); },
+  cHow() { me.callsAsked = true; saveMe(); openSheet(`<h2>${t('cHowT')}</h2><ol class="steps"><li>${t('cHow1')}</li><li>${t('cHow2')}</li><li>${t('cHow3')}</li></ol><p>${t('cHow4')}</p><button class="btn main" data-a="close" style="margin-top:14px">${t('done')}</button>`); drawStrip(); },
+  cSit(b) { joinCode(b.dataset.i); }, cNo(b) { waiting = waiting.filter(c => c.key !== b.dataset.i); drawStrip(); post('/crew/no', { key: b.dataset.i }).catch(() => {}); },
   new() { if (named()) { session = null; connect(hello({ t: 'create' })); } },
   solo() { me.name = $('#nm').value.trim().slice(0, 14); saveMe(); if (!session) hangUp(); startSolo(store.get('solo', null)); },
   join() { const c = $('#cd').value.toUpperCase().replace(/[^A-Z]/g, ''); if (c.length !== 5) { toast(t('needCode')); $('#cd').focus(); return; } joinCode(c); },
@@ -803,7 +873,7 @@ const ACT = {
   rpGo(b) { rp.i = +b.dataset.i; drawReplay(); },
   rpStep(b) { step(+b.dataset.d); },
   async install() { closeSheet(); installEvt?.prompt(); installEvt = null; },
-  pingYes() { setPing(true); }, pingNo() { me.pingAsked = true; saveMe(); if (S) lobby(); else if (T) drawTour(T); },
+  pingYes() { setPing(true, ['ping', 'calls']); }, pingNo() { me.pingAsked = true; saveMe(); if (S) lobby(); else if (T) drawTour(T); },
 };
 addEventListener('click', e => {
   const b = e.target.closest('[data-a],[data-seg]'); if (!b || b.disabled) return;
@@ -812,7 +882,7 @@ addEventListener('click', e => {
     if (k.startsWith('tour.')) return tell({ k: 'opts', opts: { [k.slice(5)]: v } });
     if (k === 'tplay') return tell({ k: 'play', on: v });
     if (!k.startsWith('me.')) { b.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); return send({ t: 'opts', opts: { [k]: v } }); }
-    if (k === 'me.ping') return setPing(v);
+    if (k === 'me.ping' || k === 'me.calls') return setPing(v, [k.slice(3)]);
     me[k.slice(3)] = v; saveMe();
     if (k === 'me.coach') { // sits on this phone; the table only learns that a badge is due
       b.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); send({ t: 'coach', on: v !== 'off' });
@@ -820,7 +890,7 @@ addEventListener('click', e => {
       return;
     } setLang(me.lang); setSound(me.sound); setLetters(me.letters); applyLook(); settingsSheet();
     if (k === 'me.lang') tellPush(); // pings come in your language
-    if (S && S.phase !== 'lobby') { show('game'); measure(); els.forEach(o => { o.el.querySelector('.b').innerHTML = backSVG(); }); $('#seats').innerHTML = ''; els.forEach((o, c) => { o.el.querySelector('.f').innerHTML = cardSVG(c); }); $('#tools').h = ''; render(S); } else if (S) lobby(); else if (T) drawTour(T); else { const n = $('#nm').value; home(); $('#nm').value = n; }
+    if (S && S.phase !== 'lobby') { show('game'); measure(); $('#seats').innerHTML = ''; els.forEach((o, c) => { o.el.querySelectorAll('.f,.b').forEach(x => x.replaceChildren()); dress(o.el, c); }); paint(); $('#tools').h = ''; render(S); } else if (S) { lobby(); paint(); } else if (T) drawTour(T); else { const n = $('#nm').value; home(); $('#nm').value = n; paint(); }
     return;
   }
   ACT[b.dataset.a]?.(b);
@@ -840,7 +910,14 @@ addEventListener('pointermove', e => { const f = document.querySelector('.hero .
 applyLook();
 document.documentElement.style.setProperty('--tiles', tileURL('#1F45AE', '#F0AE1C', '#F7FAFF'));
 document.documentElement.style.setProperty('--grain', `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="180" height="180"><filter id="n"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2"/><feColorMatrix type="saturate" values="0"/></filter><rect width="180" height="180" filter="url(#n)"/></svg>')}")`);
-if (linkCode && session?.code !== linkCode) session = null;
-home(); lookUp();
-if (session) connect();
+const elsewhere = linkCode && session && session.code !== linkCode; if (elsewhere) session = null;
+const arrive = new URLSearchParams(location.search);
+async function moveIn() { // first time in the Home Screen app on iPhone: pick up who you were in Safari
+  if (!arrive.get('k')) return; history.replaceState(null, '', location.pathname);
+  if (me.name || session) return;
+  try { const w = await post('/crew/move', { key: arrive.get('k') }); if (!me.name && !S && !T) { me.token = w.token; me.name = w.name; me.av = w.av; saveMe(); home(); } } catch { /* start fresh */ }
+}
+home(); lookUp(); moveIn(); tellPush();
+(window.requestIdleCallback || (f => setTimeout(f, 300)))(paint); addEventListener('resize', () => { clearTimeout(paint.t); paint.t = setTimeout(paint, 400); });
+if (session) connect(); else if (linkCode && arrive.get('c') && me.name && !elsewhere) joinCode(linkCode); // came from a call: straight to the seat
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});

@@ -9,6 +9,7 @@ import qrcode from 'qrcode-generator';
 import { Room } from './shared/room.js';
 import { Tour } from './shared/tourney.js';
 import { vapidKeys, sendPush, cleanSub } from './push.js';
+import { Crew, okToken } from './crew.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 3000;
@@ -32,7 +33,7 @@ function wire(code) {
       const ws = p?.token && conns.get(`${code}:${p.token}`);
       if (ws?.readyState === 1) ws.send(JSON.stringify(m));
     },
-    onChange: r => { saveSoon(); nudge(r); if (r.s.tour) tours.get(r.s.tour.code)?.score(r.s.tour.match, r.wins(), r.games()); },
+    onChange: r => { saveSoon(); nudge(r); together(r); if (r.s.tour) tours.get(r.s.tour.code)?.score(r.s.tour.match, r.wins(), r.games()); },
     canPing: p => subs.has(p.token),
     watch(make) { const w = lookers.get(code); if (!w?.size) return; const m = JSON.stringify(make()); for (const ws of w) if (ws.readyState === 1) ws.send(m); },
     onOver: matchOver,
@@ -88,7 +89,7 @@ try {
   console.log(`restored ${tours.size} tournament(s)`);
 } catch { /* none yet */ }
 
-/* ---------- turn pings ---------- */
+/* ---------- notifications ---------- */
 // Each phone that switched them on in Settings: its player token -> its push subscription and language.
 const VAPID = vapidKeys(DATA);
 const subs = new Map();
@@ -98,6 +99,15 @@ let subsT = null;
 function saveSubs() {
   clearTimeout(subsT);
   subsT = setTimeout(() => { try { fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(subsFile + '.tmp', JSON.stringify([...subs])); fs.renameSync(subsFile + '.tmp', subsFile); } catch (e) { console.error('push save failed:', e.message); } }, 500);
+}
+// One place for every notification. Tells how it went, and forgets phones that are gone.
+function ping(token, data, { ttl, topic }) {
+  const sub = subs.get(token); if (!sub) return Promise.resolve(false);
+  return sendPush(sub.sub, data, { keys: VAPID, subject: site || 'mailto:sueca@example.com', ttl, topic }).then(code => {
+    if (code === 404 || code === 410) { if (subs.get(token) === sub) { subs.delete(token); saveSubs(); } }
+    else if (code < 200 || code > 299) console.error(`notification not delivered (${code || 'no answer'})`);
+    return code >= 200 && code < 300;
+  });
 }
 let site = process.env.VAPID_SUBJECT || (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : '');
 const pinged = new Map(); // table code -> the turn already pinged
@@ -110,17 +120,14 @@ function nudge(room) {
   const s = room.s;
   if (s.phase !== 'play' || s.paused || s.turn < 0) return;
   const p = s.seats[s.turn], sub = p && !p.bot && subs.get(p.token);
-  if (!sub) return;
+  if (!sub || sub.turn === false) return;
   const away = p.on ? conns.get(`${room.code}:${p.token}`)?.away : !p.missed && s.deadline > 0;
   const key = `${s.handNo}:${s.played.length}:${s.turn}`;
   if (!away || pinged.get(room.code) === key) return;
   pinged.set(room.code, key);
   const n = s.deadline > 0 ? Math.round(s.deadline / 1000) : 0;
   const data = { title: 'Sueca', body: (PING[sub.lang] || PING.en)(room.code, n), url: `/t/${room.s.tour?.code || room.code}`, tag: `turn-${room.code}` };
-  sendPush(sub.sub, data, { keys: VAPID, subject: site || 'mailto:sueca@example.com', ttl: Math.max(30, n + 10), topic: `turn${room.code}` }).then(code => {
-    if (code === 404 || code === 410) { if (subs.get(p.token) === sub) { subs.delete(p.token); saveSubs(); } }
-    else if (code < 200 || code > 299) console.error(`turn ping not delivered (${code || 'no answer'})`);
-  });
+  ping(p.token, data, { ttl: Math.max(30, n + 10), topic: `turn${room.code}` });
 }
 
 // Your round is about to start, and you are not looking.
@@ -128,8 +135,74 @@ const CALL = { en: n => [n || 'Sueca', 'Your next round is about to start. Come 
 function callUp(code, token) {
   const sub = subs.get(token), ws = conns.get(`${code}:${token}`); if (!sub || (ws && !ws.away)) return;
   const [title, body] = (CALL[sub.lang] || CALL.en)(tours.get(code)?.s.name);
-  sendPush(sub.sub, { title, body, url: `/t/${code}`, tag: `turn-${code}` }, { keys: VAPID, subject: site || 'mailto:sueca@example.com', ttl: 60, topic: `call${code}` }).then(c => { if ((c === 404 || c === 410) && subs.get(token) === sub) { subs.delete(token); saveSubs(); } });
+  ping(token, { title, body, url: `/t/${code}`, tag: `turn-${code}` }, { ttl: 60, topic: `call${code}` });
 }
+
+/* ---------- who's up for a game? ---------- */
+const crewFile = path.join(DATA, 'crew.json');
+let crewT = null, crewWas = [];
+try { crewWas = JSON.parse(fs.readFileSync(crewFile, 'utf8')); } catch { /* first run */ }
+const saveCrew = () => { clearTimeout(crewT); crewT = null; try { fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(crewFile + '.tmp', JSON.stringify({ people: crew.toJSON(), moves: [...crew.moves] }), { mode: 0o600 }); fs.renameSync(crewFile + '.tmp', crewFile); } catch (e) { console.error('crew save failed:', e.message); } };
+const sockets = token => [...wss.clients].filter(w => w.readyState === 1 && w.token?.() === token);
+const crew = new Crew({ saved: crewWas.people || [], reach: t => !!subs.get(t)?.calls, live: t => sockets(t).some(w => !w.away), onChange: () => { crewT ||= setTimeout(saveCrew, 1500); } });
+for (const [k, m] of crewWas.moves || []) crew.moves.set(k, m);
+const metAt = new WeakMap(); // table -> the people already noted there
+function together(r) {
+  if (r.s.phase === 'lobby') return;
+  const s = r.s.seats.filter(p => p?.token), key = s.map(p => p.token + p.name).sort().join();
+  if (s.length > 1 && metAt.get(r) !== key) { metAt.set(r, key); crew.met(s); }
+}
+for (const r of rooms.values()) if (crewWas.people === undefined) together(r); // people who played before there was a list
+const seatsFor = (code, token) => { const s = rooms.get(code)?.s; return !s || s.tour || !s.seats.some(p => p && !p.bot) ? 0 : s.seats.some(p => p?.token === token && p.on) ? 0 : s.seats.filter(p => !p || p.bot).length; };
+const WORDS = {
+  en: { want: n => `${n} wants a game of Sueca`, seats: k => `${k === 1 ? '1 seat' : `${k} seats`} open. Tap to sit down.`, yes: "I'm in", no: 'Not now', sat: n => `${n} sat down`, come: 'Your table is waiting for you.' },
+  pt: { want: n => `${n} quer jogar à Sueca`, seats: k => `${k === 1 ? 'Há 1 lugar' : `Há ${k} lugares`} à mesa. Toca para te sentares.`, yes: 'Vou já', no: 'Agora não', sat: n => `${n} sentou-se`, come: 'A tua mesa está à tua espera.' },
+};
+const words = token => WORDS[subs.get(token)?.lang] || WORDS.en;
+function tellCaller(code) { const c = crew.calls.get(code); if (!c) return; for (const by of new Set([...c.to.values()].map(e => e.by))) { const ws = conns.get(`${code}:${by}`); if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'called', to: crew.status(code, by) })); } }
+function ring(room, token, ids) {
+  const code = room.code, name = room.s.seats.find(p => p?.token === token)?.name || 'Sueca';
+  for (const { token: to, key } of crew.call(token, code, ids)) {
+    const w = words(to), busy = sockets(to).filter(x => !x.away), sub = subs.get(to);
+    if (busy.length) { for (const x of busy) x.send(JSON.stringify({ t: 'calling', name, code })); } // already in the game: say it there
+    if (busy.length && !sub?.calls) continue;
+    if (!sub?.calls) { crew.mark(code, to, 'nopush'); continue; }
+    if (busy.length) continue;
+    ping(to, { title: w.want(name), body: w.seats(Math.max(1, seatsFor(code, to))), url: `/t/${code}?c=1`, tag: `call-${code}`, yes: w.yes, no: w.no, key }, { ttl: 900, topic: `ring${code}` }).then(ok => { if (!ok && crew.mark(code, to, 'nopush')) tellCaller(code); });
+  }
+  tellCaller(code);
+}
+function answered(room, token) { // someone who was called sat down
+  if (!crew.mark(room.code, token, 'in')) return;
+  tellCaller(room.code);
+  const by = crew.calls.get(room.code).to.get(token).by, ws = conns.get(`${room.code}:${by}`);
+  if (subs.get(by)?.calls && (!ws || ws.away)) { const w = words(by); ping(by, { title: w.sat(room.s.seats.find(p => p?.token === token)?.name || ''), body: w.come, url: `/t/${room.code}?c=1`, tag: `call-${room.code}` }, { ttl: 600, topic: `ring${room.code}` }); }
+}
+function setSub(token, m) {
+  const sub = m.sub === null ? null : cleanSub(m.sub);
+  if (sub) subs.set(token, { sub, lang: m.lang === 'pt' ? 'pt' : 'en', turn: m.turn !== false, calls: m.calls === true, at: Date.now() }); else if (m.sub === null) subs.delete(token); else return;
+  if (subs.size > 20000) subs.delete(subs.keys().next().value);
+  saveSubs();
+}
+// Small requests from the front page, where there is no table to be connected to.
+const POSTS = {
+  '/crew'(m) { crew.person(m.token, m); if (m.key) { crew.leaveKey(m.token, m.key); crew.onChange(); } return { mates: crew.mates(m.token), calls: crew.waiting(m.token, seatsFor) }; },
+  '/crew/push'(m) { setSub(m.token, m); return { ok: true }; },
+  '/crew/forget'(m) { crew.forget(m.token, String(m.id)); return { mates: crew.mates(m.token) }; },
+};
+const hits = new Map(); setInterval(() => hits.clear(), 60e3).unref();
+async function post(p, req) {
+  const who = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress).split(',')[0]; hits.set(who, (hits.get(who) || 0) + 1);
+  if (hits.get(who) > 240) return [429, { e: 'slow' }];
+  let body = ''; for await (const c of req) { body += c; if (body.length > 8192) return [413, { e: 'big' }]; }
+  let m; try { m = JSON.parse(body); } catch { return [400, { e: 'json' }]; }
+  if (!m || typeof m !== 'object') return [400, { e: 'json' }];
+  if (p === '/crew/no') { const c = typeof m.key === 'string' && crew.no(m.key); if (c) tellCaller(c.code); return [200, { ok: !!c }]; }
+  if (p === '/crew/move') { const x = typeof m.key === 'string' && crew.takeKey(m.key); if (x) crew.onChange(); return [x ? 200 : 404, x || {}]; }
+  if (!okToken(m.token)) return [400, { e: 'token' }];
+  return [200, POSTS[p](m)];
+}
+
 // After a restart, tournaments pick up where they were.
 for (const T of tours.values()) T.wakeUp(c => rooms.has(c));
 for (const r of [...rooms.values()]) if (r.s.tour) { if (tours.get(r.s.tour.code)?.s.matches.some(m => m.room === r.code)) r.arm(); else rooms.delete(r.code); }
@@ -164,6 +237,7 @@ const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   let p; try { p = decodeURIComponent(url.pathname); } catch { res.writeHead(400).end(); return; }
   const out = (code, type, body, h = {}) => { res.writeHead(code, { ...SEC, 'Content-Type': type, ...h }); res.end(req.method === 'HEAD' ? undefined : body); };
+  if (req.method === 'POST' && (Object.hasOwn(POSTS, p) || p === '/crew/no' || p === '/crew/move')) return void post(p, req).then(([c, b]) => out(c, 'application/json', JSON.stringify(b), { 'Cache-Control': 'no-store' }), () => out(400, 'text/plain', 'Bad request'));
   if (req.method !== 'GET' && req.method !== 'HEAD') return out(405, 'text/plain', 'Method not allowed');
   if (p === '/health') return out(200, 'application/json', JSON.stringify({ ok: true, tables: rooms.size, tournaments: tours.size, players: new Set(conns.values()).size }));
   if (p === '/check') p = '/check.html';
@@ -176,6 +250,8 @@ const server = http.createServer((req, res) => {
   }
   const what = p.match(/^\/what\/([A-Z]{5})$/); // so an invite can say what it is for
   if (what) { const T = tours.get(what[1]); return out(200, 'application/json', JSON.stringify(T ? { kind: 'tour', name: T.s.name, host: T.person(T.s.host)?.name || '' } : { kind: rooms.has(what[1]) && !rooms.get(what[1]).s.tour ? 'table' : 'none' }), { 'Cache-Control': 'no-store' }); }
+  const key = url.searchParams.get('k') || ''; // see leaveKey in crew.js
+  if (p === '/manifest.webmanifest' && /^[\w-]{20,40}$/.test(key)) { const f = JSON.parse(file(path.join(root, 'public/manifest.webmanifest')).body); f.start_url = `/?k=${key}`; return out(200, MIME['.webmanifest'], JSON.stringify(f), { 'Cache-Control': 'no-store' }); }
   const table = /^\/t\/[A-Za-z]{5}\/?$/.test(p);
   if (p === '/' || table) {
     const f = file(path.join(root, 'public/index.html'));
@@ -223,6 +299,7 @@ wss.on('connection', (ws, req) => {
     const k = `${tour.code}:${token}`, T = tour; tour = null;
     if (conns.get(k) === ws) { conns.delete(k); T.drop(token, gone); }
   };
+  ws.token = () => token;
   ws.where = () => (room || looking)?.code;
   ws.sit = r => { unlook(); if (room && room !== r) leave(false); room = r; conns.set(`${r.code}:${token}`, ws); r.join({ token, coach: tour?.person(token)?.coach }); };
   ws.stand = r => { if (room === r) room = null; if (looking === r) looking = null; };
@@ -262,6 +339,7 @@ wss.on('connection', (ws, req) => {
       room = r; token = m.token;
       if (r.join({ name: m.name, av: m.av, token, seat: m.seat, coach: m.coach }) < 0) { conns.delete(k); room = null; return say({ t: 'err', e: 'full' }); }
       if (old && old !== ws) { old.send(JSON.stringify({ t: 'err', e: 'elsewhere' })); old.close(4000); }
+      answered(r, token); const cs = crew.status(r.code, token); if (cs.length) say({ t: 'called', to: cs });
       return;
     }
     if (!room && !tour) return;
@@ -278,11 +356,9 @@ wss.on('connection', (ws, req) => {
     if (i >= 0 && m.t === 'ice') return say({ t: 'ice', ice: iceFor(token) });
     if (m.t === 'vis') { ws.away = !!m.h; if (i >= 0) nudge(room); return; }
     if (m.t === 'push') { // switched on or off in Settings on this phone
-      const sub = m.sub === null ? null : cleanSub(m.sub);
-      if (sub) subs.set(token, { sub, lang: m.lang === 'pt' ? 'pt' : 'en', at: Date.now() }); else if (m.sub === null) subs.delete(token); else return;
-      if (subs.size > 20000) subs.delete(subs.keys().next().value);
-      saveSubs(); return;
+      setSub(token, m); return;
     }
+    if (m.t === 'call') { if (i >= 0 && !room.s.tour && !room.s.seats[i].bot) { crew.person(token, room.s.seats[i]); ring(room, token, m.to); } return; }
     if (i >= 0) { room.handle(i, m); if (tour && m.t === 'coach') { const p = tour.person(token); if (p) p.coach = !!m.on; } }
   });
   ws.moved = () => { room = tour = null; unlook(); };
@@ -293,4 +369,4 @@ const beat = setInterval(() => {
 }, 12000);
 
 server.listen(PORT, () => console.log(`Sueca on :${PORT}`));
-for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { save(); clearInterval(beat); for (const ws of wss.clients) ws.close(1012); setTimeout(() => process.exit(0), 300); });
+for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { save(); saveCrew(); clearInterval(beat); for (const ws of wss.clients) ws.close(1012); setTimeout(() => process.exit(0), 300); });
