@@ -1,6 +1,6 @@
 import { Room } from '/shared/room.js';
 import { suitOf, rankOf, teamOf, SUITS, ptsOf } from '/shared/engine.js';
-import { cardSVG, backSVG, suitSVG, avatarSVG, tileURL, defs, setLetters, setDeck, cardName, DECKS } from './cards.js';
+import { cardSVG, backSVG, suitSVG, suitPath, suitColor, avatarSVG, tileURL, defs, setLetters, setDeck, cardName, DECKS } from './cards.js';
 import { tallySVG } from './tally.js';
 import { play as snd, buzz, unlock, setSound, audio } from './sound.js';
 import { t, list, SAY, setLang, lang } from './i18n.js';
@@ -8,7 +8,7 @@ import { gesture, TRAY } from './signals.js';
 import * as rtc from './rtc.js';
 import * as tourUI from './tour.js';
 import * as crewUI from './crew.js';
-import { bake, picture, onReady } from './bake.js';
+import { bake, picture, painted, onReady } from './bake.js';
 import { drawTable } from './table3d.js';
 
 const $ = s => document.querySelector(s);
@@ -18,15 +18,16 @@ const store = {
   set(k, v) { try { v === null ? localStorage.removeItem('sueca.' + k) : localStorage.setItem('sueca.' + k, JSON.stringify(v)); } catch { /* private mode */ } },
 };
 const uid = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
-const me = Object.assign({ name: '', av: Math.floor(Math.random() * 8), token: uid(), lang: /^pt/i.test(navigator.language) ? 'pt' : 'en', sound: true, letters: 'KQJ', oneTap: false, look: 'night', ping: false, calls: false, coach: 'off', tell: true }, store.get('me', {}));
+const me = Object.assign({ name: '', av: Math.floor(Math.random() * 8), token: uid(), lang: /^pt/i.test(navigator.language) ? 'pt' : 'en', sound: true, letters: 'KQJ', oneTap: false, look: 'night', ping: false, calls: false, coach: 'off', tell: true, view: 'flat' }, store.get('me', {}));
 me.starts ??= me.calls; // hear when your crew starts playing: comes with being callable
 const saveMe = () => store.set('me', me);
 // Themes: a table (the whole screen) and a deck, each saved on this phone. The old Look setting becomes one of each.
 const TABLES = ['night', 'tasca', 'tile'];
 if (!TABLES.includes(me.table)) me.table = me.look === 'tile' ? 'tile' : 'night';
 if (!DECKS.includes(me.deck)) me.deck = me.look === 'tile' ? 'classic' : 'modern';
+if (/[?&]view=(3d|flat)\b/.test(location.search)) { me.view = RegExp.$1; history.replaceState(null, '', location.pathname); }
 saveMe(); setLang(me.lang); setSound(me.sound); setLetters(me.letters);
-function applyLook() { me.look = me.table === 'tile' ? 'tile' : 'night'; document.body.dataset.look = me.look; document.body.dataset.table = me.table; setDeck(me.deck, me.look); $('#defs').innerHTML = defs(); }
+function applyLook() { me.look = me.table === 'tile' && me.view !== '3d' ? 'tile' : 'night'; document.body.dataset.look = me.look; document.body.dataset.table = me.table; setDeck(me.deck, me.look); $('#defs').innerHTML = defs(); }
 const stats = Object.assign({ p: 0, w: 0, b: 0 }, store.get('stats', {}));
 
 const ICON = {
@@ -187,7 +188,7 @@ async function loadCrew() {
   if (document.body.dataset.at === 'home') drawStrip();
 }
 setInterval(() => { if (!document.hidden && document.body.dataset.at === 'home') loadCrew(); }, 20000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden && document.body.dataset.at === 'home') loadCrew(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) return; D3?.wake(); if (document.body.dataset.at === 'home') loadCrew(); });
 navigator.serviceWorker?.addEventListener('message', e => { if (e.data === 'call' && document.body.dataset.at === 'home') loadCrew(); });
 const needsHome = () => !pushOK() && isIOS() && !standalone(); // iPhone only allows notifications from the Home Screen
 const canOffer = () => (needsHome() || (pushOK() && Notification.permission !== 'denied')) && !callsOn();
@@ -277,12 +278,43 @@ const rel = i => (i - S.you + 4) & 3; // 0 me, 1 right, 2 opposite, 3 left
 
 const cardW = (W, H) => W > H && H < 560 ? Math.min(W * .105, H * .28 / 1.4) : Math.min(W * .235, H * .195 / 1.4, 132);
 const paint = async () => { if ($('#game').hidden) measure(); await bake(`${me.deck}:${me.letters}`, cardW(innerWidth, innerHeight)); }; // done ahead of time, so the first deal doesn't wait
-onReady(() => els.forEach((o, c) => dress(o.el, c))); // cards already on the table swap to the sharp picture
+onReady(() => { els.forEach((o, c) => dress(o.el, c)); if (D3) { D3.atlas(painted); crest(); } else if (stage.next) raise(); }); // cards already on the table swap to the sharp picture
 function dress(el, c) { // the sharp picture if it is ready, the drawing until then
   for (const [q, k] of [['.f', c], ['.b', 'b']]) { const box = el.querySelector(q); if (!box) continue; const p = picture(k); if (p) box.replaceChildren(p); else if (!box.firstChild) box.innerHTML = k === 'b' ? backSVG() : cardSVG(k); }
 }
+/* The 3D table (scene.js). D3 is the live scene, or null while the flat table is showing. The flat table is always underneath,
+   so if 3D can't start, or the phone can't keep up, the game simply carries on without it. */
+let D3 = null, stageJob = 0; if (store.get('keep3d', false)) window.sueca3d = () => D3; // for the tests
+async function stage() {
+  const job = ++stageJob; if (me.view !== '3d') { if (D3) unstage(); return; }
+  if (D3) { measure(); D3.atlas(painted); crest(); return; }
+  try {
+    const { Scene3D, texture } = await import('./scene.js'); if (job !== stageJob) return;
+    const old = $('#stage'), cv = old.cloneNode(); old.replaceWith(cv);
+    const art = await new Promise((f, no) => { const i = new Image(512, 512); i.onload = () => { const c = document.createElement('canvas'); c.width = c.height = 512; c.getContext('2d').drawImage(i, 0, 0, 512, 512); f(c); }; i.onerror = no; i.src = tileURL('#1F45AE', '#F0AE1C', '#F7FAFF').slice(5, -2); });
+    if (job !== stageJob) return;
+    const d = new Scene3D(cv, { still: lostPointer.matches, keep: !!store.get('keep3d', false), onSlow: () => flat3('d3Slow'), onLost: () => { unstage(); if (stage.lost !== 2) { stage.lost = (stage.lost || 0) + 1; setTimeout(stage, 1500); } else flat3('d3No'); } });
+    d.art = texture(art); stage.next = d; measure(); d.resize(G, me.table, d.art); await paint(); raise();
+  } catch (e) { console.warn('3D:', e); stage.next = null; flat3('d3No'); }
+}
+function raise() { // the scene goes live once the cards are painted
+  const d = stage.next; if (!d || !d.atlas(painted)) return; stage.next = null; D3 = d; D3.fresh = true; $('#game').classList.add('d3'); measure();
+  if (S && S.phase !== 'lobby' && !$('#game').hidden) { els.forEach((o, c) => { if (!S.hand.includes(c)) { o.el.remove(); els.delete(c); } }); D3.snap(st3()); D3.fresh = false; crest(); drawSeats(); }
+}
+function unstage() { D3?.dispose(); D3 = stage.next = null; air.clear(); $('#game').classList.remove('d3'); measure(); if (S && S.phase !== 'lobby' && !$('#game').hidden) { handSeen = S.handNo; render(S); } }
+function flat3(why) { me.view = 'flat'; saveMe(); stageJob++; unstage(); applyLook(); paint(); toast(t(why)); if (sheet.open && sheet.dataset.kind === 'settings') settingsSheet(); }
+const crest = () => { if (D3 && S && S.trump >= 0) D3.trump(suitPath(S.trump), suitColor(S.trump), `${S.trump}${me.deck}`); };
+const air = new Set(); // cards of mine still flying in from the deal
+const onGlass = p => p && ({ x: p.x, y: p.y, w: G.w * p.s, r: p.r });
+function st3(dealing) { // the table as the scene wants it: seats counted from me, teams as ours and theirs
+  const a = teamOf(S.you), took = [S.took[a], S.took[1 - a]], me0 = meSeat(); if (S.trick.length === 4 && S.last && S.phase !== 'play') took[rel(S.last.winner) & 1]--;
+  const cut = (c, i) => i > 0 && suitOf(c) === S.trump && suitOf(S.trick[0]) !== S.trump;
+  return { hand: dealing ? order : S.hand, n: [0, 1, 2, 3].map(r => S.seats[(S.you + r) & 3]?.n || 0), trick: S.trick.map((c, i) => ({ c, r: rel((S.leader + i) & 3), cut: cut(c, i) })), up: S.trumpUp && S.dealer !== me0 ? { c: S.trumpCard, r: rel(S.dealer) } : null,
+    took, winner: S.last ? rel(S.last.winner) : 0, dealer: rel(S.dealer), watch: !!S.watch, pending, dealing, push: S.phase === 'handEnd' || S.phase === 'deal' ? 0 : S.trickNo >= 9 ? 1 : S.trick.some(cut) ? .5 : 0 };
+}
 function surface(t, rad) {
   const lit = on => $('#game').classList.toggle('lit', on);
+  if (D3) return lit(true);
   if (me.look !== 'night') return lit(false);
   if (drawTable($('#surface'), { W: G.W, H: G.H, t, tilt: 24, rad, look: me.table }, () => lit(me.look === 'night'))) lit(true); else if (!$('#surface').src) lit(false);
 }
@@ -297,11 +329,12 @@ function measure() {
   const room = land ? handY - h / 2 - bar - 8 : tableBot - tableTop;
   const ts = Math.min(1.08, room / (h * 2.05), (W - sl - sr - 156) / (w * 2.98));
   G = { tilt: night ? 24 : 0, W, H, w, h, land, bar, handY, cy, cx: W / 2, ts, sl, sr, sb };
-  const top = land ? { x: W / 2 + w * ts * 1.5 + 40, y: bar + 36 } : { x: W / 2, y: bar + 50 };
+  const top = land ? { x: W / 2 + w * ts * (D3 ? 1.95 : 1.5) + (D3 ? 52 : 40), y: bar + 36 } : { x: W / 2, y: bar + 50 };
   G.seat = [land ? { x: sl + 44, y: H - sb - 96 } : { x: 44 + sl, y: handY - h / 2 - 38 }, { x: W - 42 - sr, y: cy }, top, { x: 42 + sl, y: cy }];
   const tb = $('#table').style, tT = land ? bar + 26 : bar + 44, tB = handY - h / 2 - (land ? -30 : 88);
   tb.left = (land ? W * .1 : 26) + sl + 'px'; tb.right = (land ? W * .1 : 26) + sr + 'px'; tb.top = tT + 'px'; tb.height = tB - tT + 'px'; b.style.setProperty('--cy', cy + 'px'); b.style.setProperty('--iw', Math.min(W, tB - tT) * .36 + 'px');
   { const x = (land ? W * .1 : 26) + sl, wd = W - x - (land ? W * .1 : 26) - sr; surface({ x, y: tT, w: wd, h: tB - tT }, Math.min(land ? 90 : Math.min(W * .24, 110), (tB - tT) / 2, wd / 2)); }
+  if (D3) { D3.resize(G, me.table, D3.art); D3.wake(); }
   b.classList.toggle('land', land); b.style.setProperty('--cw', w + 'px');
   for (const [id, x] of [['#pause', 10], ['#eyes', 62]]) { const q = $(id).style; q.left = x + sl + 'px'; q.top = bar + (night ? 6 : 14) + 'px'; }
   $('#sig').style.bottom = (land ? sb + 10 : H - handY + h / 2 + 70) + 'px'; $('#sig').style.right = land ? sr + 112 + 'px' : '';
@@ -332,7 +365,7 @@ function spot(loc, c, i = 0, n = 1) {
 // Turning over: the card swings round, and the back gives way to the face when it is edge-on.
 const flipAt = (o, d) => { o.el.firstChild.style.transitionDelay = d ? d + 's' : ''; const b = o.el.querySelector('.b'); if (b) b.style.transitionDelay = d ? d + .2 + 's' : ''; };
 function put(o, p, { delay = 0, dur } = {}) {
-  const s = o.el.style;
+  const s = o.el.style; o.p = p;
   s.transitionDelay = delay ? delay + 's' : ''; s.transitionDuration = dur ? dur + 's' : '';
   s.zIndex = p.z; flipAt(o, delay);
   s.transform = `translate(${p.x - G.w / 2}px,${p.y - G.h / 2}px)${p.tilt ? ' scaleY(.93)' : ' scaleY(1)'} rotate(${p.r}deg) scale(${p.s})`;
@@ -349,7 +382,7 @@ function make(c, at, down) {
   el.innerHTML = '<div class="in"><div class="f"></div><div class="b"></div></div><i class="sd"></i>'; dress(el, c);
   const o = { el, loc: at.loc || '' }; put(o, at); $('#cards').append(el); els.set(c, o); void el.offsetWidth; return o;
 }
-function clearTable() { $('#coach').hidden = true; sigs.clear(); els.forEach(o => o.el.remove()); els.clear(); $('#marks').innerHTML = ''; $('#cards').innerHTML = ''; clearTimeout(overT); $('#over').hidden = true; $('#over').innerHTML = ''; order = []; lifted = pending = -1; drag = null; handSeen = 0; }
+function clearTable() { D3?.halt(); air.clear(); $('#coach').hidden = true; sigs.clear(); els.forEach(o => o.el.remove()); els.clear(); $('#marks').innerHTML = ''; $('#cards').innerHTML = ''; clearTimeout(overT); $('#over').hidden = true; $('#over').innerHTML = ''; order = []; lifted = pending = -1; drag = null; handSeen = 0; }
 
 const remember = code => {
   const w = !!S?.watch && !S.tour;
@@ -423,12 +456,17 @@ function onState(n) {
 
 function render(p) {
   const newHand = S.handNo !== handSeen, dealing = newHand && S.phase === 'deal';
-  if (newHand) { const keep = handSeen; clearTable(); handSeen = S.handNo; order = S.hand.slice(); if (dealing) dealIn(keep); }
+  if (newHand) { if (D3 && !handSeen) D3.fresh = true; clearTable(); handSeen = S.handNo; order = S.hand.slice(); if (D3) dealing ? deal3() : D3.snap(st3()); else if (dealing) dealIn(); crest(); }
   order = order.filter(c => S.hand.includes(c)); S.hand.forEach(c => { if (!order.includes(c)) order.push(c); });
   const myTurn = S.phase === 'play' && S.turn === meSeat();
   if (pending >= 0 && (!S.hand.includes(pending) || (myTurn && p && p.trick.length !== S.trick.length))) pending = -1;
   if (!S.hand.includes(lifted)) lifted = -1;
 
+  if (D3) { // everything but my own hand lives in the scene
+    const at = new Map([...els].map(([c, o]) => [c, onGlass(o.p)])); els.forEach((o, c) => { if (!S.hand.includes(c) && c !== pending) { o.el.remove(); els.delete(c); } });
+    if (!newHand) D3.sync(st3(S.phase === 'deal'), c => at.get(c) || onGlass(spot('hand', c, 0, 1))).forEach(x => p && played(x.c, S.trick.indexOf(x.c), (S.you + x.r) & 3));
+    if (p?.phase === 'trick' && S.phase !== 'trick') snd('sweep');
+  } else {
   // cards leaving the trick go to whoever won it
   const want = new Set([...S.hand, ...S.trick]); if (S.trumpUp && S.dealer !== meSeat()) want.add(S.trumpCard);
   const w = S.last ? rel(S.last.winner) : 0; let swept = false;
@@ -453,12 +491,13 @@ function render(p) {
     put(o, spot('t' + r, c, i)); if (isNew && !o.quiet) fly(o, { up: .3 });
     if (isNew && p && !o.quiet) played(c, i, seat); o.quiet = false;
   });
+  }
   if (!dealing) layHand();
 
   const g = $('#game'); g.classList.toggle('turn', myTurn && pending < 0); g.classList.toggle('watch', !!S.watch);
   if (S.phase === 'trick' && (!p || p.phase !== 'trick')) {
     const c = S.last.cards[(S.last.winner - S.last.leader + 4) & 3];
-    setTimeout(() => { const o = els.get(c); if (o && S?.phase === 'trick') { o.el.classList.add('win'); o.el.style.zIndex = 60; if (S.last.pts && S.opts.count) plus(S.last.winner, S.last.pts); } }, 420);
+    setTimeout(() => { if (D3) { if (S?.phase === 'trick') { D3.shine(c); if (S.last.pts && S.opts.count) plus(S.last.winner, S.last.pts); } return; } const o = els.get(c); if (o && S?.phase === 'trick') { o.el.classList.add('win'); o.el.style.zIndex = 60; if (S.last.pts && S.opts.count) plus(S.last.winner, S.last.pts); } }, 420);
   }
   if (myTurn && (!p || p.turn !== S.turn || p.phase !== 'play')) { snd('turn'); buzz(25); }
   drawBar(); drawSeats(); drawDock(); spotlight(); drawPause(); coachTurn();
@@ -473,6 +512,12 @@ function played(c, i, seat) {
     if (cut) { buzz(40); const g = $('#game'); g.classList.remove('shake'); void g.offsetWidth; g.classList.add('shake'); setTimeout(() => g.classList.remove('shake'), 400); }
     else if (seat === S?.you) buzz(12);
   }, seat === S.you ? 90 : 250);
+}
+function deal3() {
+  snd('deal'); air.clear(); order.forEach(c => air.add(c)); layHand();
+  const land = c => { air.delete(c); els.get(c)?.el.classList.remove('air'); };
+  D3.deal(st3(true), i => onGlass(spot('hand', order[i], i, order.length)), land); D3.fresh = false;
+  clearTimeout(deal3.t); deal3.t = setTimeout(() => air.forEach(land), 3400); // whatever happens in the scene, my cards are there
 }
 function dealIn() {
   snd('deal'); const from = spot('s' + rel(S.dealer), 0);
@@ -492,6 +537,7 @@ function layHand() {
     o.loc = 'hand'; const cl = o.el.classList; cl.add('mine'); cl.remove('down');
     cl.toggle('no', myTurn && !S.legal.includes(c)); cl.toggle('up', c === lifted);
     o.el.tabIndex = 0; o.el.setAttribute('aria-label', cardName(c));
+    if (D3) cl.toggle('air', air.has(c));
     if (drag?.c !== c || !drag.moved) put(o, spot('hand', c, i, list.length));
   });
 }
@@ -681,8 +727,9 @@ function playCard(c) {
   if (pending >= 0) return false;
   if (!S.legal.includes(c)) { toast(t('mustFollow', { s: t(SUITS[suitOf(S.trick[0])]) })); buzz([20, 40, 20]); return false; }
   const o = els.get(c); pending = c; lifted = -1;
+  if (D3) { const led = S.trick.length ? suitOf(S.trick[0]) : suitOf(c); D3.play(c, 0, S.trick.length, onGlass(o.p), { cut: suitOf(c) === S.trump && led !== S.trump }); o.el.remove(); els.delete(c); $('#game').classList.remove('turn'); played2(c); layHand(); } else {
   o.loc = 't0'; o.quiet = true; o.el.classList.remove('mine', 'up', 'hint', 'drag'); $('#game').classList.remove('turn');
-  put(o, spot('t0', c, S.trick.length), { dur: .3 }); fly(o, { up: .14, dur: .3 }); played2(c); layHand();
+  put(o, spot('t0', c, S.trick.length), { dur: .3 }); fly(o, { up: .14, dur: .3 }); played2(c); layHand(); }
   send({ t: 'play', c }); drawCoach();
   setTimeout(() => { if (pending === c && S?.hand.includes(c)) { pending = -1; render(S); } }, 6000);
   return true;
@@ -734,7 +781,7 @@ function themes() {
   const decks = DECKS.map(k => `<button data-seg="me.deck" data-v='"${k}"' aria-pressed="${k === me.deck}"><span class="sw dk">${peek(k)}</span><span>${t('deck_' + k)}</span></button>`).join('');
   setDeck(keep, me.look);
   const tables = TABLES.map(k => `<button data-seg="me.table" data-v='"${k}"' aria-pressed="${k === me.table}"><span class="sw tt tt-${k}"><i></i></span><span>${t('table_' + k)}</span></button>`).join('');
-  return `<h3 class="swh">${t('tableT')}</h3><div class="swatches">${tables}</div><h3 class="swh">${t('deckT')}</h3><div class="swatches">${decks}</div>`;
+  return `<h3 class="swh">${t('viewT')}</h3><div class="swatches two">${['flat', '3d'].map(k => `<button data-seg="me.view" data-v='"${k}"' aria-pressed="${k === me.view}"><span class="sw vw vw-${k}"><i></i></span><span>${t('view_' + k)}</span></button>`).join('')}</div><h3 class="swh">${t('tableT')}</h3><div class="swatches">${tables}</div><h3 class="swh">${t('deckT')}</h3><div class="swatches">${decks}</div>`;
 }
 
 /* ---------- replay: step through a hand trick by trick ---------- */
@@ -904,6 +951,7 @@ addEventListener('click', e => {
       if (S && S.phase !== 'lobby') { tip.at = tip.hide = ''; drawDock(); coachTurn(); } else if (!S) { const f = $('#home [data-a=coachInfo]'); if (f && !linkCode) f.textContent = t(v === 'off' ? 'coachQ' : 'coach'); }
       return;
     } setLang(me.lang); setSound(me.sound); setLetters(me.letters); applyLook(); settingsSheet();
+    if (k === 'me.view' || (k === 'me.table' && me.view === '3d')) stage();
     if (k === 'me.tell') loadCrew();
     if (k === 'me.lang') tellPush(); // pings come in your language
     if (S && S.phase !== 'lobby') { show('game'); measure(); $('#seats').innerHTML = ''; els.forEach((o, c) => { o.el.querySelectorAll('.f,.b').forEach(x => x.replaceChildren()); dress(o.el, c); }); paint(); $('#tools').h = ''; render(S); } else if (S) { lobby(); paint(); } else if (T) drawTour(T); else { const n = $('#nm').value; home(); $('#nm').value = n; paint(); }
@@ -934,6 +982,6 @@ async function moveIn() { // first time in the Home Screen app on iPhone: pick u
   try { const w = await post('/crew/move', { key: arrive.get('k') }); if (!me.name && !S && !T) { me.token = w.token; me.name = w.name; me.av = w.av; saveMe(); home(); } } catch { /* start fresh */ }
 }
 home(); lookUp(); moveIn(); tellPush();
-(window.requestIdleCallback || (f => setTimeout(f, 300)))(paint); addEventListener('resize', () => { clearTimeout(paint.t); paint.t = setTimeout(paint, 400); });
+(window.requestIdleCallback || (f => setTimeout(f, 300)))(() => paint().then(stage)); addEventListener('resize', () => { clearTimeout(paint.t); paint.t = setTimeout(paint, 400); });
 if (session) connect(); else if (linkCode && arrive.get('c') && me.name && !elsewhere) (arrive.get('c') === '2' ? watchTable : joinCode)(linkCode); // came from a call: straight to the seat
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});

@@ -35,3 +35,5 @@ export async function bake(k, cssW) {
 }
 // A copy of the finished picture, or null while it is still being painted.
 export const picture = c => done.get(c)?.cloneNode() || null;
+// The picture itself, for the 3D scene to copy from. (Safari doesn't count a fresh copy of an image as loaded.)
+export const painted = c => done.get(c);

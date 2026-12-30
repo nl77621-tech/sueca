@@ -51,6 +51,7 @@ const EN = {
   replay: 'Replay', replayHand: 'Watch the replay', replayLast: 'Replay the last hand', rpPrev: 'Last hand', rpNow: 'This hand', rpDealH: 'The deal', rpTrick: 'Trick {k} of {n}',
   rpDeal: '{n} dealt and turned up the {c}. Trump is {s}.', rpDealYou: 'You dealt and turned up the {c}. Trump is {s}.', rpTook: '{n} took it, {p} points.', rpTookYou: 'You took it, {p} points.', rpStop: '{n} called renúncia here.', rpRev: 'renúncia',
   rpHands: 'Cards in hand', rpHandsS: 'Raised cards are played in this trick.', rpBack: 'Previous trick', rpNext: 'Next trick', rpNone: 'Nothing to replay yet', rpGo: 'Go to trick {k}',
+  viewT: 'View', view_flat: 'From above', view_3d: '3D, at the table', d3Slow: '3D was too heavy for this phone, so you’re back to the view from above.', d3No: 'This phone can’t show the 3D table.',
   tableT: 'Table', deckT: 'Cards', table_night: 'Dark', table_tile: 'Azulejo', table_tasca: 'Tasca', deck_classic: 'Classic', deck_modern: 'Modern', deck_four: 'Four colours',
   r5h: 'Renúncia', r5: 'If the table allows it, the game won’t stop you from breaking suit. An opponent who notices can call it and take the match. A wrong call gives the match away.',
 };
@@ -106,6 +107,7 @@ const PT = {
   replay: 'Repetição', replayHand: 'Ver a repetição', replayLast: 'Rever a última mão', rpPrev: 'Última mão', rpNow: 'Esta mão', rpDealH: 'As cartas', rpTrick: 'Vaza {k} de {n}',
   rpDeal: '{n} deu e virou o {c}. O trunfo é {s}.', rpDealYou: 'Deste e viraste o {c}. O trunfo é {s}.', rpTook: '{n} levou, {p} pontos.', rpTookYou: 'Levaste, {p} pontos.', rpStop: '{n} acusou renúncia aqui.', rpRev: 'renúncia',
   rpHands: 'Cartas na mão', rpHandsS: 'As cartas levantadas são as jogadas nesta vaza.', rpBack: 'Vaza anterior', rpNext: 'Vaza seguinte', rpNone: 'Ainda não há nada para rever', rpGo: 'Ir para a vaza {k}',
+  viewT: 'Vista', view_flat: 'De cima', view_3d: '3D, à mesa', d3Slow: 'O 3D era pesado para este telemóvel. Voltaste à vista de cima.', d3No: 'Este telemóvel não consegue mostrar a mesa em 3D.',
   tableT: 'Mesa', deckT: 'Cartas', table_night: 'Escuro', table_tile: 'Azulejo', table_tasca: 'Tasca', deck_classic: 'Clássico', deck_modern: 'Moderno', deck_four: 'Quatro cores',
   r5h: 'Renúncia', r5: 'Se a mesa permitir, o jogo não te impede de renunciar. Um adversário que repare pode acusar e ficar com a partida. Uma acusação errada entrega-a.',
 };

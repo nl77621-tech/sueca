@@ -18,6 +18,7 @@ const SHAPE = [
   'M50 7C63 7 73 18 71 31C69 37 66 41 62 45C75 38 92 46 92 62C92 80 67 85 55 70C56 82 60 89 67 93H33C40 89 44 82 45 70C33 85 8 80 8 62C8 46 25 38 38 45C34 41 31 37 29 31C27 18 37 7 50 7Z',
 ];
 export const suitColor = s => (four ? FOUR[s] : s === 1 || s === 2 ? RED : INK);
+export const suitPath = s => SHAPE[s];
 export const suitSVG = (s, fill) => `<svg class="suit" viewBox="0 0 100 100" aria-hidden="true"><path d="${SHAPE[s]}" fill="${fill || suitColor(s)}"/></svg>`;
 const INKS = [...new Set([...FOUR, '#C4162A', '#15224F'])];
 const mix = (h, k) => '#' + [1, 3, 5].map(i => { const v = parseInt(h.slice(i, i + 2), 16); return Math.round(k > 0 ? v + (255 - v) * k : v * (1 + k)).toString(16).padStart(2, '0'); }).join('');
