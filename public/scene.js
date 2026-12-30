@@ -31,8 +31,7 @@ const FRAGS = {
     void main(){vec2 p=(vUv-.5)*2.*half_*1.02;float d=box(p,half_,rad);vec2 W=vec2(4096.);
       float weave=ns(p*vec2(95.,34.),W)*.5+ns(p*vec2(34.,95.)+31.,W)*.5,cloud=fbm(p*.9+7.,W),nap=fbm(p*vec2(5.,2.2)+3.,W);
       vec3 c=mix(deep,cloth,.62+.5*cloud)*(.70+.42*weave+.22*(nap-.5));
-      float line=abs(d+.30)-.012,line2=abs(d+.36)-.004,tw=.55+.45*sin((p.x+p.y)*150.);
-      c=mix(c,thread*(.45+.75*tw),smoothstep(.007,-.002,line));c=mix(c,thread*.6*(.5+.6*tw),smoothstep(.006,-.001,line2)*.8);
+      float line=abs(d+.15)-.0045;c=mix(c,thread*(.55+.35*weave),smoothstep(.006,-.001,line)*.62);
       c*=1.-.62*exp(d*9.)-.22*exp(d*2.2);gl_FragColor=vec4(c,1.);}`,
   // a table top of hand-painted tiles: grout, glaze pooling at the edges
   tiles: `uniform sampler2D art;uniform vec2 half_;uniform float rad;
@@ -129,7 +128,7 @@ export class Scene3D {
   }
   environment(k) { // what polished things reflect: a warm lamp overhead, a cool window, a dark room
     const e = new T.Scene(), box = (w, h, d, x, y, z, c, i) => { const m = new T.Mesh(new T.BoxGeometry(w, h, d), new T.MeshBasicMaterial({ color: new T.Color(c).multiplyScalar(i), side: T.DoubleSide })); m.position.set(x, y, z); e.add(m); };
-    box(30, 16, 30, 0, 4, 0, 0x2a2320, .42); box(3.4, .1, 3.4, 0, 9, -1.5, k.key, 20); box(7, .1, 1.2, 0, 10, 5, k.lamp, 3.5); box(.1, 5, 4, -13, 5, -3, k.cool, 5); box(5, 3, .1, 6, 5, -13, k.lamp, 2.6); box(4, 2.4, .1, -5, 5, -13, k.lamp, 2.2); box(.1, 4, 5, 13, 4, 1, k.lamp, 1.8);
+    box(30, 16, 30, 0, 4, 0, 0x2a2320, .42); box(3.4, .1, 3.4, 0, 9, -1.5, k.key, 20); box(7, .1, 1.2, 0, 10, 5, k.lamp, 1.1); box(.1, 5, 4, -13, 5, -3, k.cool, 5); box(5, 3, .1, 6, 5, -13, k.lamp, 2.6); box(4, 2.4, .1, -5, 5, -13, k.lamp, 2.2); box(.1, 4, 5, 13, 4, 1, k.lamp, 1.8);
     const g = new T.PMREMGenerator(this.R), rt = g.fromScene(e, .035); g.dispose(); e.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); }); return rt;
   }
 
@@ -167,13 +166,14 @@ export class Scene3D {
 
   /* ---- fitting the scene to the screen ---- */
   resize(G, look, tileArt) {
-    const id = [G.W, G.H, G.cy | 0, look, this.dpr].join(); if (this.id === id) return; this.id = id;
-    const land = G.W > G.H * 1.05, short = G.land;
-    this.G = G; const s = this.unit = G.w * G.ts * (short ? .96 : .94), phi = (short ? 43 : land ? 41 : 46) * DEG, f = this.f = short ? 600 : land ? G.H * 1.02 : G.W * 1.06;
+    const id = [G.W, G.H, G.cy | 0, look, this.dpr].join(); const land = G.W > G.H * 1.05, short = G.land;
+    this.G = G; const s = this.unit = G.w * G.ts * (short ? .96 : .94), phi = (short ? 48 : land ? 48 : 54) * DEG, f = this.f = short ? 600 : land ? G.H * 1.02 : G.W * 1.06;
     this.phi = phi; this.dist = f / s;
     const deep = px => px * this.dist / (f * Math.sin(phi) - px * Math.cos(phi)), top = short ? G.bar + 26 : G.bar + 100;
-    const hd = clamp(deep(G.cy - top), 1.9, 4.6), hw = clamp((G.W / 2 - (short ? G.W * .1 : 26)) / s - .42, 2.0, hd * (short ? 1.75 : 1.4));
-    this.R.setPixelRatio(this.dpr); this.R.setSize(G.W, G.H, false); this.view();
+    // A card table is square: as deep as it is wide, give or take what the screen allows.
+    const room = clamp((G.W / 2 - (short ? G.W * .1 : 26)) / s - .42, 2.0, 9), far = clamp(deep(G.cy - top), 1.9, 4.6), hw = Math.min(room, land ? far * (short ? 1.45 : 1.12) : 9), hd = Math.min(far, hw * 1.14);
+    if (land) { const x = (hw + .62) * s + (short ? 52 : 34); G.seat[1].x = Math.min(G.seat[1].x, G.cx + x); G.seat[3].x = Math.max(G.seat[3].x, G.cx - x); }
+    if (this.id === id) return; this.id = id; this.R.setPixelRatio(this.dpr); this.R.setSize(G.W, G.H, false); this.view();
     const k = LOOKS[look] || LOOKS.night, same = this.built === [look, hw.toFixed(2), hd.toFixed(2)].join(); this.hw = hw; this.hd = hd;
     if (!same) { this.built = [look, hw.toFixed(2), hd.toFixed(2)].join(); this.build(k, look, tileArt); }
     this.room(k, tileArt); this.seat(); this.place(); this.wake();
@@ -190,7 +190,7 @@ export class Scene3D {
   toss(...x) { this.junk.push(...x); return x[0]; }
   build(k, look, tileArt) {
     this.junk.forEach(x => x.dispose()); this.junk = []; this.table.clear();
-    const { hw, hd } = this, r = Math.min(hw, hd) * .62, env = this.toss(this.environment(k)); this.scene.environment = env.texture; this.scene.environmentIntensity = .62; this.rad = r;
+    const { hw, hd } = this, r = Math.min(hw, hd) * .25, env = this.toss(this.environment(k)); this.scene.environment = env.texture; this.scene.environmentIntensity = .62; this.rad = r;
     const px = Math.min(2048, 512 * Math.ceil(hw)), tileTop = look === 'tile' && tileArt;
     const map = this.toss(this.bake(FRAGS[tileTop ? 'tiles' : 'cloth'], px, Math.min(2048, Math.round(px * hd / hw)), { cloth: V(...k.cloth), deep: V(...k.deep), thread: V(...k.thread), half_: new T.Vector2(hw, hd), rad: r, art: tileArt || null }, { color: true }));
     const nm = this.toss(this.bake(FRAGS[tileTop ? 'tilesN' : 'clothN'], 512, 512, {}, { repeat: true }));
@@ -213,7 +213,7 @@ export class Scene3D {
       path.forEach((q, i) => m.setMatrixAt(i, M.compose(V(q.x, .181, q.z), rot(AY, q.a), V(1, 1, 1)))); m.castShadow = false; m.receiveShadow = true; this.toss(m); this.table.add(m);
     } else {
       const w = this.toss(this.bake(FRAGS.wood, 2048, 1024, { a: V(...k.wood[0]), b: V(...k.wood[1]) }, { color: true, repeat: true }));
-      rail = this.toss(new T.MeshPhysicalMaterial({ map: w.texture, roughness: .38, clearcoat: 1, clearcoatRoughness: .10, envMapIntensity: 1.0 }));
+      rail = this.toss(new T.MeshPhysicalMaterial({ map: w.texture, roughness: .38, clearcoat: .8, clearcoatRoughness: .2, envMapIntensity: .85 }));
       prof = curve([[.07, -.02], [.08, .07], [.12, .115], [.20, .130], [.30, .128], [.375, .098], [.40, .060], [.452, .046], [.488, .010], [.492, -.05], [.44, -.10], [.45, -.2]], 5);
     }
     const rm = new T.Mesh(this.toss(moulding(hw, hd, r, prof, k.rail === 'leather' ? 2.3 : 2.6)), rail); rm.castShadow = rm.receiveShadow = true; this.table.add(rm);
@@ -275,16 +275,16 @@ export class Scene3D {
     const { G } = this, g = G.seat, at = (r, dx, dy, h) => this.onPlane(g[r].x + dx, g[r].y + dy, h), short = G.land;
     const hold = (p, bx, by, bz, s) => { const z = V(-bx, -by, -bz).normalize(), y = V(0, 1, 0).addScaledVector(z, -z.y).normalize(), x = y.clone().cross(z); return { p, s, q: Q().setFromRotationMatrix(new T.Matrix4().makeBasis(x, y, z)) }; };
     this.hold = [hold(this.onPlane(G.cx + (short ? 0 : 30), G.handY - G.h * (short ? .1 : .32), .5), 0, .75, 1, short ? .5 : .52), hold(at(1, short ? -4 : -11, short ? 46 : 68, .50), -.55, .62, 1, short ? .44 : .41), hold(at(2, 0, short ? 40 : 54, .55), 0, .55, 1, short ? .56 : .60), hold(at(3, short ? 4 : 11, short ? 46 : 68, .50), .55, .62, 1, short ? .44 : .41)];
-    const z = -this.hd + 1.02, x = Math.min(this.hw - .80, 2.3); const px = this.hold[2].p.x, far = -this.hd + (short ? 1.1 : 1.2); this.pile = [V(short ? px + 1.35 : x, 0, z), V(-x, 0, z)];
-    const ux = short ? this.hw - .92 : Math.max(1.02, this.hw - 1.25), uz = short ? .9 : 1.42; this.upAt = [V(1.2, 0, this.hd * .42), V(ux, 0, uz), V(short ? px + 1.35 : 1.5, 0, far), V(-ux, 0, uz)];
+    const z = -this.hd + .70, x = this.hw - .66; const far = -this.hd + .84; this.pile = [V(short ? 1.2 : x, 0, z), V(-x, 0, z)];
+    const ux = short ? this.hw - .92 : Math.max(.98, this.hw - 1.22), uz = short ? .9 : Math.min(1.72, this.hd - .72); this.upAt = [V(1.2, 0, this.hd * .42), V(ux, 0, uz), V(short ? 1.2 : this.hw - .72, 0, far), V(-ux, 0, uz)];
   }
   // Every resting place a card can have.
   pose(c) {
     const lie = (x, y, z, a, down) => { const q = rot(AY, a).multiply(rot(AX, -Math.PI / 2)); if (down) q.multiply(rot(AY, Math.PI)); return { p: V(x, y, z), q, s: 1, bx: 0, by: 0, flat: 0 }; };
     const k = c.at;
     if (k === 'trick') { const r = c.r, x = [0, 1.03, 0, -1.03][r] + wob(c.c, 1) * .035, z = [.74, 0, -.74, 0][r] + wob(c.c, 2) * .045; const o = lie(x, THICK * .6 + c.n * .021, z, (-wob(c.c, 3) * 3.4 + [0, -4, 0, 4][r]) * DEG); o.p.y += .004; o.s = 1.03; return o; }
-    if (k === 'up') { const p = this.upAt[c.r]; const o = lie(p.x, .012, p.z, [6, 9, -7, -9][c.r] * DEG); o.s = .9; return o; }
-    if (k === 'pile') { const p = this.pile[c.r], t = c.n >> 2, j = c.n & 3; const o = lie(p.x + wob(c.i, 5) * .03 + (t & 1) * .05, THICK * .6 + c.n * (THICK + .0035), p.z + wob(c.i, 6) * .03, ((t & 1 ? 15 : -9) + wob(c.i, 7) * 3.5 + j) * DEG, true); o.s = .78; return o; }
+    if (k === 'up') { const p = this.upAt[c.r]; const o = lie(p.x, .012, p.z, [6, 9, -7, -9][c.r] * DEG); o.s = c.r & 1 ? .8 : .9; return o; }
+    if (k === 'pile') { const p = this.pile[c.r], t = c.n >> 2, j = c.n & 3; const o = lie(p.x + wob(c.i, 5) * .03 + (t & 1) * .05, THICK * .6 + c.n * (THICK + .0035), p.z + wob(c.i, 6) * .03, ((t & 1 ? 15 : -9) + wob(c.i, 7) * 3.5 + j) * DEG, true); o.s = .70; return o; }
     if (k === 'deck') { const h = this.hold[this.dealer ?? 2], p = h.p.clone(); if (this.dealer === 0) p.set(.4, 0, this.hd * .55); else { p.x *= .70; p.z = p.z * (this.dealer === 2 ? .74 : 1); } const o = lie(p.x, THICK * .6 + c.n * (THICK + .001), p.z, (4 + wob(c.i, 2) * .7) * DEG, true); o.s = .86; return o; }
     if (k[0] === 'h') { // held in a fan, backs to us
       const h = this.hold[c.r], n = c.of, i = c.n, step = Math.min(7.6, (c.r & 1 ? 42 : 50) / Math.max(1, n)) * DEG, a = (i - (n - 1) / 2) * step, R = 2.1;

@@ -329,7 +329,7 @@ function measure() {
   const room = land ? handY - h / 2 - bar - 8 : tableBot - tableTop;
   const ts = Math.min(1.08, room / (h * 2.05), (W - sl - sr - 156) / (w * 2.98));
   G = { tilt: night ? 24 : 0, W, H, w, h, land, bar, handY, cy, cx: W / 2, ts, sl, sr, sb };
-  const top = land ? { x: W / 2 + w * ts * (D3 ? 1.95 : 1.5) + (D3 ? 52 : 40), y: bar + 36 } : { x: W / 2, y: bar + 50 };
+  const top = land ? { x: W / 2 + w * ts * 1.5 + (D3 ? 54 : 40), y: bar + 36 } : { x: W / 2, y: bar + 50 };
   G.seat = [land ? { x: sl + 44, y: H - sb - 96 } : { x: 44 + sl, y: handY - h / 2 - 38 }, { x: W - 42 - sr, y: cy }, top, { x: 42 + sl, y: cy }];
   const tb = $('#table').style, tT = land ? bar + 26 : bar + 44, tB = handY - h / 2 - (land ? -30 : 88);
   tb.left = (land ? W * .1 : 26) + sl + 'px'; tb.right = (land ? W * .1 : 26) + sr + 'px'; tb.top = tT + 'px'; tb.height = tB - tT + 'px'; b.style.setProperty('--cy', cy + 'px'); b.style.setProperty('--iw', Math.min(W, tB - tT) * .36 + 'px');

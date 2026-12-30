@@ -437,4 +437,4 @@ body:not([data-at=game]) #toast{bottom:auto;top:calc(14px + env(safe-area-inset-
 .card.air{visibility:hidden}
 .swatches.two{grid-template-columns:1fr 1fr}
 .sw.vw{display:grid;place-items:center;overflow:hidden;background:radial-gradient(circle at 50% 0,#6b4a24,#0B0D11 75%)!important;perspective:90px}.vw i{display:block;width:62%;height:62%;border-radius:12px;background:#1C6C47;box-shadow:0 0 0 3px #7A4B27,0 0 0 4px #D9A54A}.vw-3d i{width:74%;height:88%;transform:translateY(8%) rotateX(52deg)}
-[data-table=tile] #game.d3 #status{background:#0b0d11c7;border-radius:14px;padding:6px 12px;margin-left:-4px;width:fit-content}
+#game.d3 #status{background:#0b0d11b3;border-radius:14px;padding:6px 12px;margin-left:-4px;width:fit-content}
